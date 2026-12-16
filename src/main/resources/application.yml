@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: erp-sales
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5437/erp_sales}
+    username: ${DB_USERNAME:erp}
+    password: ${DB_PASSWORD:erp}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 스키마는 Flyway만 만들고, JPA는 엔티티와 맞는지 검사만 수행
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+
+  # JWT 검증. 공개키는 User/Auth의 서명 키와 짝이어야 하며 저장소에 두지 않고 환경 변수로 받는다.
+  # 필터 체인과 역할 검사는 erp-common-security가 자동 설정한다.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: ${JWT_PUBLIC_KEY_LOCATION}
+          audiences: erp-api
+
+server:
+  port: ${SERVER_PORT:8085}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+erp:
+  swagger:
+    title: ERP Sales API
+    version: V1
+    server-url: ${GATEWAY_URL:http://localhost:8080}
+
+  security:
+    issuer: erp-auth
+    permit-paths:
+      - /actuator/health/**

@@ -1,0 +1,12 @@
+services:
+  postgres:
+    # 추후 testsupport, RDS 버전과 통일
+    image: postgres:17.6
+    environment:
+      POSTGRES_DB: erp_sales
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: erp
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=ko-KR"
+    ports:
+      # 서비스별 로컬 DB 포트를 나눠 여러 서비스 compose를 함께 띄울 수 있게 함
+      - "5437:5432"
