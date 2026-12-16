@@ -12,6 +12,7 @@ public enum SalesErrorCode implements ErrorCode {
     INVALID_ARRIVAL_DATE(HttpStatus.BAD_REQUEST, "INVALID_ARRIVAL_DATE", "도착 희망일은 내일부터 60일 이내로 선택해 주세요."),
     DUPLICATE_ITEM(HttpStatus.BAD_REQUEST, "DUPLICATE_ITEM", "같은 부품을 두 번 이상 요청할 수 없습니다. 수량을 합쳐 주세요."),
     TOO_MANY_LINES(HttpStatus.BAD_REQUEST, "TOO_MANY_LINES", "한 번에 요청할 수 있는 부품은 최대 50개입니다."),
+    INVALID_PERIOD(HttpStatus.BAD_REQUEST, "INVALID_PERIOD", "조회 기간은 시작일이 종료일보다 늦을 수 없고 최대 365일입니다."),
     ITEM_UNAVAILABLE(HttpStatus.BAD_REQUEST, "ITEM_UNAVAILABLE", "요청할 수 없는 부품이 있습니다. 표시된 부품을 확인해 주세요."),
     // 404 NOT_FOUND
     SALES_ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "지점 발주를 찾을 수 없습니다."),

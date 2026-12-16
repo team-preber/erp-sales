@@ -4,9 +4,9 @@ import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.SalesOrderAction;
 import com.preber.erpsales.salesorder.domain.SalesOrderActionPolicy;
-import com.preber.erpsales.salesorder.domain.SalesOrderLine;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpsales.salesorder.domain.Urgency;
+import com.preber.erpsales.salesorder.domain.repository.SalesOrderListRow;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -64,34 +64,37 @@ public record SalesOrderSummary(
         Set<SalesOrderAction> availableActions
 ) {
 
-    // today는 서울 날짜 (BusinessTime.today)
+    // 등록 직후처럼 엔티티를 이미 읽은 경우. today는 서울 날짜 (BusinessTime.today)
     public static SalesOrderSummary from(SalesOrder order, SalesUser user, LocalDate today) {
-        long overdueDays = overdueDays(order, today);
+        return from(SalesOrderListRow.from(order), user, today);
+    }
+
+    // 목록 조회 projection. 엔티티와 라인을 읽지 않는다.
+    public static SalesOrderSummary from(SalesOrderListRow row, SalesUser user, LocalDate today) {
+        long overdueDays = overdueDays(row.status(), row.desiredArrivalDate(), today);
         return new SalesOrderSummary(
-                order.getId(),
-                order.getOrderNumber(),
-                order.getStatus(),
-                order.getUrgency(),
-                order.getBranchWarehouseId(),
-                order.getBranchWarehouseName(),
-                order.getRequestedByUserId(),
-                order.getRequestedByName(),
-                order.getRequestedAt(),
-                order.getDesiredArrivalDate(),
+                row.id(),
+                row.orderNumber(),
+                row.status(),
+                row.urgency(),
+                row.branchWarehouseId(),
+                row.branchWarehouseName(),
+                row.requestedByUserId(),
+                row.requestedByName(),
+                row.requestedAt(),
+                row.desiredArrivalDate(),
                 overdueDays > 0,
                 overdueDays,
-                order.getLines().size(),
-                order.getLines().stream().mapToLong(SalesOrderLine::getQuantity).sum(),
-                SalesOrderActionPolicy.availableActions(order, user));
+                Math.toIntExact(row.lineCount()),
+                row.totalQuantity(),
+                SalesOrderActionPolicy.availableActions(row.policyTarget(), user));
     }
 
     // 도착 대기 중(REQUESTED, APPROVED)인데 도착 희망일이 지났으면 지난 일수
-    private static long overdueDays(SalesOrder order, LocalDate today) {
-        boolean waiting = order.getStatus() == SalesOrderStatus.REQUESTED
-                || order.getStatus() == SalesOrderStatus.APPROVED;
-        if (!waiting || !order.getDesiredArrivalDate().isBefore(today)) {
+    private static long overdueDays(SalesOrderStatus status, LocalDate desiredArrivalDate, LocalDate today) {
+        if (!status.isAwaitingArrival() || !desiredArrivalDate.isBefore(today)) {
             return 0;
         }
-        return ChronoUnit.DAYS.between(order.getDesiredArrivalDate(), today);
+        return ChronoUnit.DAYS.between(desiredArrivalDate, today);
     }
 }

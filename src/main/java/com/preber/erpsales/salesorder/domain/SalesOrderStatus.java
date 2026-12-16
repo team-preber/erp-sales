@@ -21,6 +21,15 @@ public enum SalesOrderStatus {
     CANCELED,
     RECEIVED;
 
+    // 도착 대기(REQUESTED, APPROVED): 도착 희망일이 지나면 지연으로 본다.
+    public boolean isAwaitingArrival() {
+        return this == REQUESTED || this == APPROVED;
+    }
+
+    public static Set<SalesOrderStatus> awaitingArrival() {
+        return EnumSet.of(REQUESTED, APPROVED);
+    }
+
     public boolean canTransitTo(SalesOrderStatus target) {
         return allowedTargets().contains(target);
     }

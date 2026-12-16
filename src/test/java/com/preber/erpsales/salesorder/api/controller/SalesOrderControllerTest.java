@@ -16,6 +16,16 @@ import com.preber.erpsales.global.security.SalesTestTokens;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
+import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
+import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
+import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
+import com.preber.erpcommon.web.exception.CommonErrorCode;
+import com.preber.erpcommon.web.exception.CommonException;
+import com.preber.erpcommon.web.response.PageResponse;
+import java.time.LocalDate;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.Urgency;
 import com.preber.erpsales.salesorder.exception.ItemUnavailableException;
@@ -76,6 +86,9 @@ class SalesOrderControllerTest {
 
     @MockitoBean
     private SalesOrderCreateService salesOrderCreateService;
+
+    @MockitoBean
+    private SalesOrderQueryService salesOrderQueryService;
 
     private static String branchStaff() {
         return SalesTestTokens.bearer(20L, "이지점", "BRANCH_STAFF", 2L);
@@ -208,6 +221,103 @@ class SalesOrderControllerTest {
                     .willThrow(new SalesException(SalesErrorCode.SHIP_WAREHOUSE_NOT_MAPPED));
 
             assertErrorCode(post(branchStaff(), VALID_BODY), HttpStatus.CONFLICT, "SHIP_WAREHOUSE_NOT_MAPPED");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-01 발주 목록")
+    class Search {
+
+        private MvcTestResult get(String authorization, String query) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + query);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private void givenPage() {
+            SalesOrderSummary summary = SalesOrderSummary.from(savedOrder(),
+                    new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L), LocalDate.of(2026, 12, 14));
+            given(salesOrderQueryService.search(any(), any())).willReturn(
+                    PageResponse.from(new PageImpl<>(List.of(summary), PageRequest.of(0, 10), 1)));
+        }
+
+        @Test
+        @DisplayName("200과 공통 페이지 응답을 돌려준다")
+        void respondsPage() {
+            givenPage();
+
+            MvcTestResult result = get(branchStaff(), "");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].orderNumber").isEqualTo("SO-2026-0001");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].requestedAt")
+                    .isEqualTo("2026-12-14T10:00:00+09:00");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].availableActions")
+                    .isEqualTo(List.of("CANCEL"));
+            assertThat(result).bodyJson().extractingPath("$.data.page").isEqualTo(0);
+            assertThat(result).bodyJson().extractingPath("$.data.size").isEqualTo(10);
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.hasNext").isEqualTo(false);
+        }
+
+        @Test
+        @DisplayName("쿼리 파라미터(쉼표 구분 상태, 날짜)를 검색 조건으로 바꾸고 토큰 사용자를 넘긴다")
+        void bindsQueryParameters() {
+            givenPage();
+            ArgumentCaptor<SalesOrderSearchRequest> request = ArgumentCaptor.forClass(SalesOrderSearchRequest.class);
+
+            get(branchStaff(), "?keyword=SO&branchWarehouseId=3&statuses=REQUESTED,APPROVED"
+                    + "&from=2026-12-01&to=2026-12-10&overdue=true&page=1&size=20&sort=urgency,desc");
+
+            then(salesOrderQueryService).should().search(request.capture(),
+                    eq(new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L)));
+            assertThat(request.getValue()).isEqualTo(new SalesOrderSearchRequest("SO", 3L,
+                    List.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED),
+                    LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 10), true, 1, 20, "urgency,desc"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("모든 역할이 조회할 수 있다")
+        void allowsAllRoles(String role) {
+            givenPage();
+
+            assertThat(get(SalesTestTokens.bearer(10L, "사용자", role, null), "")).hasStatusOk();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, ""), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"?size=51", "?page=-1", "?statuses=DONE", "?from=2026-13-01", "?branchWarehouseId=0"})
+        @DisplayName("검색 조건 형식이 틀리면 400 INVALID_INPUT_VALUE이고 서비스를 부르지 않는다")
+        void rejectsInvalidQuery(String query) {
+            assertErrorCode(get(branchStaff(), query), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("허용하지 않는 정렬은 400 SORT_NOT_ALLOWED")
+        void respondsSortNotAllowed() {
+            given(salesOrderQueryService.search(any(), any()))
+                    .willThrow(new CommonException(CommonErrorCode.SORT_NOT_ALLOWED));
+
+            assertErrorCode(get(branchStaff(), "?sort=requestedAt,asc"), HttpStatus.BAD_REQUEST, "SORT_NOT_ALLOWED");
+        }
+
+        @Test
+        @DisplayName("잘못된 기간은 400 INVALID_PERIOD")
+        void respondsInvalidPeriod() {
+            given(salesOrderQueryService.search(any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.INVALID_PERIOD));
+
+            assertErrorCode(get(branchStaff(), "?from=2026-12-10&to=2026-12-01"),
+                    HttpStatus.BAD_REQUEST, "INVALID_PERIOD");
         }
     }
 }

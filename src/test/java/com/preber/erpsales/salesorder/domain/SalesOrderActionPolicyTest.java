@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -65,5 +66,23 @@ class SalesOrderActionPolicyTest {
         for (SalesOrderAction action : actions(expected)) {
             assertThat(SalesOrderActionPolicy.can(action, order, user)).isTrue();
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+            "REQUESTED | BRANCH_STAFF | 20 | 2 | CANCEL",
+            "APPROVED  | BRANCH_STAFF | 22 | 2 | RECEIVE",
+            "REQUESTED | HQ_MANAGER   | 10 |   | APPROVE REJECT CANCEL",
+    })
+    @DisplayName("엔티티 없이 상태, 지점, 요청자(Target)만으로도 같은 결과")
+    void sameResultWithTarget(SalesOrderStatus status, String role, Long userId, String warehouseId, String expected) {
+        SalesOrder order = inStatus(status);
+        SalesUser user = new SalesUser(userId, "사용자", role, warehouse(warehouseId));
+        SalesOrderActionPolicy.Target target = new SalesOrderActionPolicy.Target(
+                order.getStatus(), order.getBranchWarehouseId(), order.getRequestedByUserId());
+
+        assertThat(SalesOrderActionPolicy.availableActions(target, user))
+                .isEqualTo(actions(expected))
+                .isEqualTo(SalesOrderActionPolicy.availableActions(order, user));
     }
 }

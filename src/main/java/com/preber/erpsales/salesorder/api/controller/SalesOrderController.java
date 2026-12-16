@@ -1,12 +1,16 @@
 package com.preber.erpsales.salesorder.api.controller;
 
 import com.preber.erpcommon.web.response.ErpResponse;
+import com.preber.erpcommon.web.response.PageResponse;
+import com.preber.erpsales.global.security.AllRoles;
 import com.preber.erpsales.global.security.BranchRoles;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
+import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
+import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,8 +18,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,7 +40,37 @@ import org.springframework.web.bind.annotation.RestController;
 public class SalesOrderController {
 
     private final SalesOrderCreateService salesOrderCreateService;
+    private final SalesOrderQueryService salesOrderQueryService;
     private final Clock clock;
+
+    @Operation(
+            summary = "발주 목록 (SO-01)",
+            description = """
+                    - 허용 권한: ALL
+                    - 본사 역할은 전체 지점, 지점 역할은 본인 지점 발주만 (branchWarehouseId는 무시)
+                    - 상태 기본값 REQUESTED, APPROVED, RECEIVED
+                    - 요청일 기간은 서울 날짜 기준, 기본 최근 90일, 최대 365일
+                    - 정렬: requestedAt,desc(기본), desiredArrivalDate,asc, urgency,desc
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = """
+                    - INVALID_INPUT_VALUE: 검색 조건 형식 오류
+                    - INVALID_PERIOD: 시작일이 종료일보다 늦거나 365일 초과
+                    - SORT_NOT_ALLOWED: 허용하지 않는 정렬
+                    """
+    )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 역할 없음")
+    @AllRoles
+    @GetMapping
+    public ErpResponse<PageResponse<SalesOrderSummary>> search(
+            @ParameterObject @Valid @ModelAttribute SalesOrderSearchRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.search(request, SalesUser.from(jwt)));
+    }
 
     @Operation(
             summary = "발주 요청 등록 (SO-04)",
