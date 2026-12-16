@@ -1,0 +1,29 @@
+spring:
+  flyway:
+    locations: classpath:db/migration
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # erp-common-security test-fixtures의 테스트 공개키
+          public-key-location: classpath:erp-security-test/test-public.pem
+          audiences: erp-api
+
+eureka:
+  client:
+    enabled: false   # 테스트에서 Eureka 서버에 붙지 않게
+
+erp:
+  security:
+    issuer: erp-auth
+
+logging:
+  level:
+    org.hibernate.SQL: debug
+    org.hibernate.orm.jdbc.bind: trace
+    org.testcontainers: info
