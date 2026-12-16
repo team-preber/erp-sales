@@ -2,6 +2,7 @@ package com.preber.erpsales.salesorder.application;
 
 import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpsales.global.security.SalesUser;
+import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.exception.ItemUnavailableException;
@@ -14,7 +15,6 @@ import com.preber.erpsales.salesorder.infra.item.ItemReader;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -35,8 +35,6 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SalesOrderCreateService {
 
-    // 업무 날짜는 한국 시간 기준
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
     private static final int MAX_LINES = 50;
     private static final int MAX_ARRIVAL_DAYS = 60;
     private static final String BRANCH_TYPE = "BRANCH";
@@ -63,7 +61,7 @@ public class SalesOrderCreateService {
 
     // 한국 날짜 기준 내일부터 60일 이내
     private static void validateArrivalDate(LocalDate desiredArrivalDate, Instant requestedAt) {
-        LocalDate today = requestedAt.atZone(BUSINESS_ZONE).toLocalDate();
+        LocalDate today = BusinessTime.dateOf(requestedAt);
         if (desiredArrivalDate.isBefore(today.plusDays(1)) || desiredArrivalDate.isAfter(today.plusDays(MAX_ARRIVAL_DAYS))) {
             throw new SalesException(SalesErrorCode.INVALID_ARRIVAL_DATE);
         }

@@ -1,9 +1,9 @@
 package com.preber.erpsales.salesorder.application;
 
+import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.domain.SalesOrderNumberSequence;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderNumberSequenceRepository;
 import java.time.Instant;
-import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -18,15 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class SalesOrderNumberGenerator {
 
-    // 업무 연도는 한국 시간 기준
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Seoul");
     private static final String NUMBER_FORMAT = "SO-%d-%04d";
 
     private final SalesOrderNumberSequenceRepository sequenceRepository;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public String generate(Instant requestedAt) {
-        int year = requestedAt.atZone(BUSINESS_ZONE).getYear();
+        int year = BusinessTime.yearOf(requestedAt);
         sequenceRepository.insertIfAbsent(year);
         SalesOrderNumberSequence sequence = sequenceRepository.findForUpdate(year)
                 .orElseThrow(() -> new IllegalStateException("SO 번호 채번 행이 없습니다. year=" + year));
