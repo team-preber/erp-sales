@@ -16,6 +16,18 @@ spring:
   flyway:
     enabled: true
 
+  cloud:
+    openfeign:
+      client:
+        config:
+          # 발주 요청 등록 안에서 부르므로 오래 기다리지 않는다.
+          inventory-warehouse:
+            connect-timeout: 2000
+            read-timeout: 3000
+          item:
+            connect-timeout: 2000
+            read-timeout: 3000
+
   # JWT 검증. 공개키는 User/Auth의 서명 키와 짝이어야 하며 저장소에 두지 않고 환경 변수로 받는다.
   # 필터 체인과 역할 검사는 erp-common-security가 자동 설정한다.
   security:
@@ -45,3 +57,10 @@ erp:
     issuer: erp-auth
     permit-paths:
       - /actuator/health/**
+
+  # 다른 서비스 호출 주소. 서비스 디스커버리를 쓰기 전까지 주소를 직접 사용
+  clients:
+    inventory:
+      url: ${INVENTORY_URL:http://localhost:8083}
+    item:
+      url: ${ITEM_URL:http://localhost:8082}
