@@ -1,0 +1,69 @@
+package com.preber.erpsales.salesorder.domain;
+
+import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.inStatus;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.preber.erpsales.global.security.SalesUser;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * availableActions 규칙 표 전체 검증
+ * 픽스처 발주: 지점 창고 2, 요청자 20 (BRANCH_STAFF)
+ * 사용자: 같은 지점 창고 2, 다른 지점 창고 3, 본사는 창고 없음
+ */
+class SalesOrderActionPolicyTest {
+
+    private static Set<SalesOrderAction> actions(String value) {
+        if (value == null || value.isBlank()) {
+            return EnumSet.noneOf(SalesOrderAction.class);
+        }
+        return Arrays.stream(value.split(" ")).map(SalesOrderAction::valueOf)
+                .collect(Collectors.toCollection(() -> EnumSet.noneOf(SalesOrderAction.class)));
+    }
+
+    private static Long warehouse(String value) {
+        return value == null || value.isBlank() ? null : Long.valueOf(value);
+    }
+
+    @ParameterizedTest(name = "{0} 발주, {1}(사용자 {2}, 창고 {3}) → [{4}]")
+    @CsvSource(delimiter = '|', value = {
+            // REQUESTED
+            "REQUESTED | ADMIN          | 1  |   | APPROVE REJECT CANCEL",
+            "REQUESTED | HQ_MANAGER     | 10 |   | APPROVE REJECT CANCEL",
+            "REQUESTED | HQ_STAFF       | 11 |   | ",
+            "REQUESTED | BRANCH_MANAGER | 21 | 2 | CANCEL",
+            "REQUESTED | BRANCH_MANAGER | 31 | 3 | ",
+            "REQUESTED | BRANCH_STAFF   | 20 | 2 | CANCEL",
+            "REQUESTED | BRANCH_STAFF   | 22 | 2 | ",
+            "REQUESTED | BRANCH_STAFF   | 20 | 3 | ",
+            // APPROVED
+            "APPROVED  | ADMIN          | 1  |   | ",
+            "APPROVED  | HQ_MANAGER     | 10 |   | ",
+            "APPROVED  | HQ_STAFF       | 11 |   | ",
+            "APPROVED  | BRANCH_MANAGER | 21 | 2 | RECEIVE",
+            "APPROVED  | BRANCH_MANAGER | 31 | 3 | ",
+            "APPROVED  | BRANCH_STAFF   | 22 | 2 | RECEIVE",
+            "APPROVED  | BRANCH_STAFF   | 20 | 3 | ",
+            // 종료 상태
+            "REJECTED  | ADMIN          | 1  |   | ",
+            "REJECTED  | BRANCH_MANAGER | 21 | 2 | ",
+            "CANCELED  | HQ_MANAGER     | 10 |   | ",
+            "CANCELED  | BRANCH_STAFF   | 20 | 2 | ",
+            "RECEIVED  | ADMIN          | 1  |   | ",
+            "RECEIVED  | BRANCH_MANAGER | 21 | 2 | ",
+    })
+    void availableActions(SalesOrderStatus status, String role, Long userId, String warehouseId, String expected) {
+        SalesOrder order = inStatus(status);
+        SalesUser user = new SalesUser(userId, "사용자", role, warehouse(warehouseId));
+
+        assertThat(SalesOrderActionPolicy.availableActions(order, user)).isEqualTo(actions(expected));
+        for (SalesOrderAction action : actions(expected)) {
+            assertThat(SalesOrderActionPolicy.can(action, order, user)).isTrue();
+        }
+    }
+}
