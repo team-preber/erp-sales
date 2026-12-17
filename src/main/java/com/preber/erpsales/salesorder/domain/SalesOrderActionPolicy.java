@@ -73,11 +73,32 @@ public final class SalesOrderActionPolicy {
         return can(action, Target.of(order), user);
     }
 
+    // 지금 할 수 있는 동작 = 상태 조건과 역할, 소유 조건(isPermitted)을 모두 만족
     public static boolean can(SalesOrderAction action, Target target, SalesUser user) {
+        return statusAllows(action, target.status()) && isPermitted(action, target, user);
+    }
+
+    /**
+     * 상태와 무관하게 역할과 소유 조건만 본다. 상태 변경 API의 403 판단에 쓴다.
+     * 상태가 맞지 않는 것은 403이 아니라 도메인의 409 INVALID_STATUS로 응답해야 하므로 여기서 상태를 보지 않는다.
+     */
+    public static boolean isPermitted(SalesOrderAction action, Target target, SalesUser user) {
         return switch (action) {
-            case APPROVE, REJECT -> target.status() == SalesOrderStatus.REQUESTED && isHqApprover(user);
-            case CANCEL -> target.status() == SalesOrderStatus.REQUESTED && canCancel(target, user);
-            case RECEIVE -> target.status() == SalesOrderStatus.APPROVED && isBranchUser(user) && sameBranch(target, user);
+            case APPROVE, REJECT -> isHqApprover(user);
+            case CANCEL -> canCancel(target, user);
+            case RECEIVE -> isBranchUser(user) && sameBranch(target, user);
+            case REQUEST -> false;
+        };
+    }
+
+    public static boolean isPermitted(SalesOrderAction action, SalesOrder order, SalesUser user) {
+        return isPermitted(action, Target.of(order), user);
+    }
+
+    private static boolean statusAllows(SalesOrderAction action, SalesOrderStatus status) {
+        return switch (action) {
+            case APPROVE, REJECT, CANCEL -> status == SalesOrderStatus.REQUESTED;
+            case RECEIVE -> status == SalesOrderStatus.APPROVED;
             case REQUEST -> false;
         };
     }

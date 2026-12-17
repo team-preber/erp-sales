@@ -4,13 +4,17 @@ import com.preber.erpcommon.web.response.ErpResponse;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.security.AllRoles;
 import com.preber.erpsales.global.security.BranchRoles;
+import com.preber.erpsales.global.security.HqManagerRoles;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
+import com.preber.erpsales.salesorder.api.dto.request.CancelSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
+import com.preber.erpsales.salesorder.api.dto.request.RejectSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
+import com.preber.erpsales.salesorder.application.SalesOrderCommandService;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
@@ -47,6 +51,7 @@ public class SalesOrderController {
 
     private final SalesOrderCreateService salesOrderCreateService;
     private final SalesOrderQueryService salesOrderQueryService;
+    private final SalesOrderCommandService salesOrderCommandService;
     private final Clock clock;
 
     @Operation(
@@ -162,5 +167,59 @@ public class SalesOrderController {
         SalesUser user = SalesUser.from(jwt);
         SalesOrder order = salesOrderCreateService.create(request, user);
         return ErpResponse.created(SalesOrderSummary.from(order, user, BusinessTime.today(clock)));
+    }
+
+    @Operation(
+            summary = "발주 반려 (SO-06)",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER
+                    - REQUESTED 상태에서만, 재고 변동 없음
+                    - 사유 코드: OUT_OF_STOCK, POLICY_VIOLATION, DUPLICATE_REQUEST, OTHER (OTHER면 메모 필수)
+                    - version은 조회한 발주의 version
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "반려 성공 (발주 요약)")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 형식 오류, MEMO_REQUIRED: 사유 OTHER인데 메모 없음")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: ADMIN, HQ_MANAGER 아님")
+    @ApiResponse(responseCode = "404", description = "SALES_ORDER_NOT_FOUND: 없는 발주")
+    @ApiResponse(
+            responseCode = "409",
+            description = "INVALID_STATUS: 요청 상태가 아님, VERSION_CONFLICT: 다른 사용자가 먼저 변경"
+    )
+    @HqManagerRoles
+    @PostMapping("/{salesOrderId}/reject")
+    public ErpResponse<SalesOrderSummary> reject(
+            @PathVariable Long salesOrderId,
+            @Valid @RequestBody RejectSalesOrderRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderCommandService.reject(salesOrderId, request, SalesUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "발주 요청 취소 (SO-07)",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER는 전체, BRANCH_MANAGER는 본인 지점, BRANCH_STAFF는 본인 지점에서 본인이 요청한 발주
+                    - REQUESTED 상태에서만, 재고 변동 없음
+                    - 사유 코드: BRANCH_WITHDRAWN, INPUT_ERROR, DUPLICATE_REQUEST, STOCK_UNAVAILABLE, OTHER (OTHER면 메모 필수)
+                    - 다른 지점 발주는 없는 발주와 같은 404
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "취소 성공 (발주 요약)")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 형식 오류, MEMO_REQUIRED: 사유 OTHER인데 메모 없음")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: HQ_STAFF, 다른 직원이 요청한 발주(BRANCH_STAFF)")
+    @ApiResponse(responseCode = "404", description = "SALES_ORDER_NOT_FOUND: 없는 발주 또는 다른 지점 발주")
+    @ApiResponse(
+            responseCode = "409",
+            description = "INVALID_STATUS: 요청 상태가 아님, VERSION_CONFLICT: 다른 사용자가 먼저 변경"
+    )
+    @AllRoles
+    @PostMapping("/{salesOrderId}/cancel")
+    public ErpResponse<SalesOrderSummary> cancel(
+            @PathVariable Long salesOrderId,
+            @Valid @RequestBody CancelSalesOrderRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderCommandService.cancel(salesOrderId, request, SalesUser.from(jwt)));
     }
 }
