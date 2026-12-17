@@ -12,11 +12,15 @@ import java.util.Set;
  * - RECEIVE: APPROVED, 같은 지점의 BRANCH_MANAGER 또는 BRANCH_STAFF
  * 판단에는 상태, 요청 지점 창고, 요청자만 쓴다. 엔티티 없이 목록 조회 결과로도 판단할 수 있게 Target으로 받는다.
  * 목록, 상세 응답과 상태 변경 API의 권한 검사에서 같은 규칙을 쓴다.
+ *
+ * 볼 수 있는 발주 (canView): 본사 역할(ADMIN, HQ_MANAGER, HQ_STAFF)은 전부, 지점 역할은 같은 지점 발주만
+ * 볼 수 없는 발주는 상세와 상태 변경에서 없는 발주와 같은 404로 응답해 존재 여부를 숨긴다.
  */
 public final class SalesOrderActionPolicy {
 
     private static final String ADMIN = "ADMIN";
     private static final String HQ_MANAGER = "HQ_MANAGER";
+    private static final String HQ_STAFF = "HQ_STAFF";
     private static final String BRANCH_MANAGER = "BRANCH_MANAGER";
     private static final String BRANCH_STAFF = "BRANCH_STAFF";
     private static final Set<SalesOrderAction> DECISIONS = EnumSet.of(
@@ -33,6 +37,22 @@ public final class SalesOrderActionPolicy {
         public static Target of(SalesOrder order) {
             return new Target(order.getStatus(), order.getBranchWarehouseId(), order.getRequestedByUserId());
         }
+    }
+
+    // 본사 역할은 모든 지점 발주를 본다. 그 외 역할은 소속 지점 범위로 제한한다.
+    public static boolean seesAllBranches(SalesUser user) {
+        return user.hasRole(ADMIN) || user.hasRole(HQ_MANAGER) || user.hasRole(HQ_STAFF);
+    }
+
+    public static boolean canView(SalesOrder order, SalesUser user) {
+        return canView(Target.of(order), user);
+    }
+
+    public static boolean canView(Target target, SalesUser user) {
+        if (seesAllBranches(user)) {
+            return true;
+        }
+        return isBranchUser(user) && sameBranch(target, user);
     }
 
     public static Set<SalesOrderAction> availableActions(SalesOrder order, SalesUser user) {

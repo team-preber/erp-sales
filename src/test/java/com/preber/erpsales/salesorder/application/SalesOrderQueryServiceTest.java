@@ -2,6 +2,7 @@ package com.preber.erpsales.salesorder.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.requested;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -13,6 +14,7 @@ import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.domain.SalesOrderAction;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
@@ -27,6 +29,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -308,5 +311,69 @@ class SalesOrderQueryServiceTest {
         then(salesOrderRepository).should().search(any(), any(), pageable.capture());
         assertThat(pageable.getValue().getPageNumber()).isEqualTo(2);
         assertThat(pageable.getValue().getPageSize()).isEqualTo(20);
+    }
+
+    @Nested
+    @DisplayName("상세 (SO-03)")
+    class Detail {
+
+        // 픽스처 발주: 지점 창고 2, 요청자 20
+        private void givenOrder() {
+            given(salesOrderRepository.findWithLinesById(1L)).willReturn(Optional.of(requested()));
+        }
+
+        private void assertNotFound(SalesUser user) {
+            assertThatThrownBy(() -> service.getDetail(1L, user))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(exception -> ((BusinessException) exception).getErrorCode().getCode())
+                    .isEqualTo("SALES_ORDER_NOT_FOUND");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF"})
+        @DisplayName("본사 역할은 어느 지점 발주든 조회한다")
+        void hqSeesAnyBranch(String role) {
+            givenOrder();
+
+            SalesOrderDetail detail = service.getDetail(1L, new SalesUser(10L, "김본사", role, null));
+
+            assertThat(detail.orderNumber()).isEqualTo("SO-2026-0001");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("지점 역할은 같은 지점 발주를 조회한다 (본인 요청이 아니어도)")
+        void branchSeesOwnBranch(String role) {
+            givenOrder();
+
+            SalesOrderDetail detail = service.getDetail(1L, new SalesUser(99L, "다른직원", role, 2L));
+
+            assertThat(detail.branchWarehouseId()).isEqualTo(2L);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("지점 역할이 다른 지점 발주를 요청하면 없는 발주와 같은 404")
+        void hidesOtherBranch(String role) {
+            givenOrder();
+
+            assertNotFound(new SalesUser(30L, "최잠실", role, 3L));
+        }
+
+        @Test
+        @DisplayName("소속 창고가 없는 지점 사용자는 404")
+        void hidesFromBranchUserWithoutWarehouse() {
+            givenOrder();
+
+            assertNotFound(new SalesUser(20L, "이지점", "BRANCH_STAFF", null));
+        }
+
+        @Test
+        @DisplayName("없는 발주는 404 SALES_ORDER_NOT_FOUND")
+        void notFound() {
+            given(salesOrderRepository.findWithLinesById(1L)).willReturn(Optional.empty());
+
+            assertNotFound(HQ_STAFF);
+        }
     }
 }

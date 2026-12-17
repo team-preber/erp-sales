@@ -18,6 +18,7 @@ import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpcommon.web.exception.CommonErrorCode;
@@ -318,6 +319,67 @@ class SalesOrderControllerTest {
 
             assertErrorCode(get(branchStaff(), "?from=2026-12-10&to=2026-12-01"),
                     HttpStatus.BAD_REQUEST, "INVALID_PERIOD");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-03 발주 상세")
+    class Detail {
+
+        private MvcTestResult get(String authorization, String id) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + "/" + id);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        @Test
+        @DisplayName("200과 상세(요약 필드, 라인, 이력)를 돌려주고 시각은 서울 시간(+09:00)")
+        void respondsDetail() {
+            given(salesOrderQueryService.getDetail(eq(1L), any())).willReturn(SalesOrderDetail.from(savedOrder(),
+                    new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L), LocalDate.of(2026, 12, 14)));
+
+            MvcTestResult result = get(branchStaff(), "1");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.orderNumber").isEqualTo("SO-2026-0001");
+            assertThat(result).bodyJson().extractingPath("$.data.requestedAt").isEqualTo("2026-12-14T10:00:00+09:00");
+            assertThat(result).bodyJson().extractingPath("$.data.shippingWarehouseName").isEqualTo("본사 중앙창고");
+            assertThat(result).bodyJson().extractingPath("$.data.approvedAt").isNull();
+            assertThat(result).bodyJson().extractingPath("$.data.availableActions").isEqualTo(List.of("CANCEL"));
+            assertThat(result).bodyJson().extractingPath("$.data.lines[1].lineNumber").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.lines[1].unitPrice").isEqualTo(1500.0);
+            assertThat(result).bodyJson().extractingPath("$.data.lines[1].lineAmount").isEqualTo(4500.0);
+            assertThat(result).bodyJson().extractingPath("$.data.histories[0].action").isEqualTo("REQUEST");
+            assertThat(result).bodyJson().extractingPath("$.data.histories[0].createdAt")
+                    .isEqualTo("2026-12-14T10:00:00+09:00");
+            then(salesOrderQueryService).should().getDetail(1L, new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L));
+        }
+
+        @Test
+        @DisplayName("없거나 볼 수 없는 발주는 404 SALES_ORDER_NOT_FOUND")
+        void respondsNotFound() {
+            given(salesOrderQueryService.getDetail(any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.SALES_ORDER_NOT_FOUND));
+
+            MvcTestResult result = get(branchStaff(), "999");
+
+            assertErrorCode(result, HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND");
+            assertThat(result).bodyJson().doesNotHavePath("$.data");
+        }
+
+        @Test
+        @DisplayName("발주 ID가 숫자가 아니면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidId() {
+            assertErrorCode(get(branchStaff(), "abc"), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, "1"), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         }
     }
 }

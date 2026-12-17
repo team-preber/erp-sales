@@ -85,4 +85,23 @@ class SalesOrderActionPolicyTest {
                 .isEqualTo(actions(expected))
                 .isEqualTo(SalesOrderActionPolicy.availableActions(order, user));
     }
+
+    @ParameterizedTest(name = "{0}(창고 {1}) → {2}")
+    @CsvSource(delimiter = '|', value = {
+            "ADMIN          |   | true",
+            "HQ_MANAGER     |   | true",
+            "HQ_STAFF       |   | true",
+            "BRANCH_MANAGER | 2 | true",
+            "BRANCH_STAFF   | 2 | true",
+            "BRANCH_MANAGER | 3 | false",
+            "BRANCH_STAFF   | 3 | false",
+            "BRANCH_STAFF   |   | false",
+            "UNKNOWN        | 2 | false",
+    })
+    @DisplayName("본사 역할은 모든 발주를, 지점 역할은 같은 지점 발주만 볼 수 있다")
+    void canView(String role, String warehouseId, boolean expected) {
+        SalesUser user = new SalesUser(99L, "사용자", role, warehouse(warehouseId));
+
+        assertThat(SalesOrderActionPolicy.canView(inStatus(SalesOrderStatus.RECEIVED), user)).isEqualTo(expected);
+    }
 }

@@ -8,6 +8,7 @@ import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
@@ -23,6 +24,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -70,6 +72,29 @@ public class SalesOrderController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         return ErpResponse.ok(salesOrderQueryService.search(request, SalesUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "발주 상세 (SO-03)",
+            description = """
+                    - 허용 권한: ALL
+                    - 지점 역할은 본인 지점 발주만. 다른 지점 발주는 없는 발주와 같은 404
+                    - 품목 라인(라인 번호 순)과 처리 이력(기록 순)을 함께 내려준다
+                    - 금액(단가, 라인 금액)은 역할과 관계없이 내려준다
+                    - 출고 창고 가용 재고는 포함하지 않는다 (Inventory에서 따로 조회)
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 발주 ID 형식 오류")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 역할 없음")
+    @ApiResponse(responseCode = "404", description = "SALES_ORDER_NOT_FOUND: 없는 발주 또는 다른 지점 발주")
+    @AllRoles
+    @GetMapping("/{salesOrderId}")
+    public ErpResponse<SalesOrderDetail> getDetail(
+            @PathVariable Long salesOrderId,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.getDetail(salesOrderId, SalesUser.from(jwt)));
     }
 
     @Operation(

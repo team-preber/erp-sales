@@ -9,7 +9,10 @@ import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
+import com.preber.erpsales.salesorder.domain.SalesOrder;
+import com.preber.erpsales.salesorder.domain.SalesOrderActionPolicy;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderRepository;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderSearchCondition;
@@ -29,7 +32,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 발주 조회 (SO-01)
+ * 발주 조회 (SO-01 목록, SO-03 상세)
  */
 @Service
 @RequiredArgsConstructor
@@ -41,7 +44,6 @@ public class SalesOrderQueryService {
     static final int MAX_PERIOD_DAYS = 365;
     private static final Set<SalesOrderStatus> DEFAULT_STATUSES =
             EnumSet.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED);
-    private static final Set<String> HQ_ROLES = Set.of("ADMIN", "HQ_MANAGER", "HQ_STAFF");
 
     private final SalesOrderRepository salesOrderRepository;
     private final Clock clock;
@@ -60,7 +62,7 @@ public class SalesOrderQueryService {
         validatePeriod(from, to);
         Pageable pageable = PageRequestFactory.of(request.page(), request.size());
 
-        boolean hq = HQ_ROLES.contains(user.role());
+        boolean hq = SalesOrderActionPolicy.seesAllBranches(user);
         // 소속 창고가 없는 지점 사용자는 볼 수 있는 발주가 없다. 조건을 비우면 전체가 보이므로 쿼리하지 않는다.
         if (!hq && user.warehouseId() == null) {
             return PageResponse.from(Page.empty(pageable));
@@ -75,6 +77,18 @@ public class SalesOrderQueryService {
 
         return PageResponse.from(salesOrderRepository.search(condition, sort, pageable)
                 .map(row -> SalesOrderSummary.from(row, user, today)));
+    }
+
+    /**
+     * SO-03 발주 상세
+     * 없는 발주와 볼 수 없는 발주(다른 지점, 소속 창고 없는 지점 사용자)는 같은 404 SALES_ORDER_NOT_FOUND로 응답해 존재 여부를 숨긴다.
+     * 쿼리: 발주와 라인을 fetch join으로 1번, 이력은 응답을 만들 때 지연 로딩으로 1번 (총 2번)
+     */
+    public SalesOrderDetail getDetail(Long salesOrderId, SalesUser user) {
+        SalesOrder order = salesOrderRepository.findWithLinesById(salesOrderId)
+                .filter(found -> SalesOrderActionPolicy.canView(found, user))
+                .orElseThrow(() -> new SalesException(SalesErrorCode.SALES_ORDER_NOT_FOUND));
+        return SalesOrderDetail.from(order, user, BusinessTime.today(clock));
     }
 
     // 필드마다 허용 방향이 하나다. 방향을 생략하면 그 필드의 허용 방향으로 본다.
