@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -65,5 +66,42 @@ class SalesOrderActionPolicyTest {
         for (SalesOrderAction action : actions(expected)) {
             assertThat(SalesOrderActionPolicy.can(action, order, user)).isTrue();
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+            "REQUESTED | BRANCH_STAFF | 20 | 2 | CANCEL",
+            "APPROVED  | BRANCH_STAFF | 22 | 2 | RECEIVE",
+            "REQUESTED | HQ_MANAGER   | 10 |   | APPROVE REJECT CANCEL",
+    })
+    @DisplayName("엔티티 없이 상태, 지점, 요청자(Target)만으로도 같은 결과")
+    void sameResultWithTarget(SalesOrderStatus status, String role, Long userId, String warehouseId, String expected) {
+        SalesOrder order = inStatus(status);
+        SalesUser user = new SalesUser(userId, "사용자", role, warehouse(warehouseId));
+        SalesOrderActionPolicy.Target target = new SalesOrderActionPolicy.Target(
+                order.getStatus(), order.getBranchWarehouseId(), order.getRequestedByUserId());
+
+        assertThat(SalesOrderActionPolicy.availableActions(target, user))
+                .isEqualTo(actions(expected))
+                .isEqualTo(SalesOrderActionPolicy.availableActions(order, user));
+    }
+
+    @ParameterizedTest(name = "{0}(창고 {1}) → {2}")
+    @CsvSource(delimiter = '|', value = {
+            "ADMIN          |   | true",
+            "HQ_MANAGER     |   | true",
+            "HQ_STAFF       |   | true",
+            "BRANCH_MANAGER | 2 | true",
+            "BRANCH_STAFF   | 2 | true",
+            "BRANCH_MANAGER | 3 | false",
+            "BRANCH_STAFF   | 3 | false",
+            "BRANCH_STAFF   |   | false",
+            "UNKNOWN        | 2 | false",
+    })
+    @DisplayName("본사 역할은 모든 발주를, 지점 역할은 같은 지점 발주만 볼 수 있다")
+    void canView(String role, String warehouseId, boolean expected) {
+        SalesUser user = new SalesUser(99L, "사용자", role, warehouse(warehouseId));
+
+        assertThat(SalesOrderActionPolicy.canView(inStatus(SalesOrderStatus.RECEIVED), user)).isEqualTo(expected);
     }
 }

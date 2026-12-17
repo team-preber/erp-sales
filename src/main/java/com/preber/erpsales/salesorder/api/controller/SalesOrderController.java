@@ -1,24 +1,37 @@
 package com.preber.erpsales.salesorder.api.controller;
 
 import com.preber.erpcommon.web.response.ErpResponse;
+import com.preber.erpcommon.web.response.PageResponse;
+import com.preber.erpsales.global.security.AllRoles;
 import com.preber.erpsales.global.security.BranchRoles;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
+import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
+import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -33,7 +46,83 @@ import org.springframework.web.bind.annotation.RestController;
 public class SalesOrderController {
 
     private final SalesOrderCreateService salesOrderCreateService;
+    private final SalesOrderQueryService salesOrderQueryService;
     private final Clock clock;
+
+    @Operation(
+            summary = "발주 목록 (SO-01)",
+            description = """
+                    - 허용 권한: ALL
+                    - 본사 역할은 전체 지점, 지점 역할은 본인 지점 발주만 (branchWarehouseId는 무시)
+                    - 상태 기본값 REQUESTED, APPROVED, RECEIVED
+                    - 요청일 기간은 서울 날짜 기준, 기본 최근 90일, 최대 365일
+                    - 정렬: requestedAt,desc(기본), desiredArrivalDate,asc, urgency,desc
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(
+            responseCode = "400",
+            description = """
+                    - INVALID_INPUT_VALUE: 검색 조건 형식 오류
+                    - INVALID_PERIOD: 시작일이 종료일보다 늦거나 365일 초과
+                    - SORT_NOT_ALLOWED: 허용하지 않는 정렬
+                    """
+    )
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 역할 없음")
+    @AllRoles
+    @GetMapping
+    public ErpResponse<PageResponse<SalesOrderSummary>> search(
+            @ParameterObject @Valid @ModelAttribute SalesOrderSearchRequest request,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.search(request, SalesUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "발주 현황 KPI (SO-02)",
+            description = """
+                    - 허용 권한: ALL
+                    - 목록의 기간, 상태 필터와 무관하게 지금 기준으로 집계
+                    - 지점 범위는 목록과 같다 (지점 역할은 본인 지점으로 고정, branchWarehouseId 무시)
+                    - 지연: 요청 또는 승인 상태이고 도착 희망일이 오늘(서울)보다 이전
+                    - 도착 완료, 반려와 취소는 오늘 포함 최근 30일
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 창고 ID 형식 오류")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 역할 없음")
+    @AllRoles
+    @GetMapping("/overview")
+    public ErpResponse<SalesOrderOverview> getOverview(
+            @Parameter(description = "요청 지점 창고 ID (본사 역할만 적용)", example = "102")
+            @RequestParam(required = false) @Positive(message = "창고 ID는 양수여야 합니다.") Long branchWarehouseId,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.getOverview(branchWarehouseId, SalesUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "발주 상세 (SO-03)",
+            description = """
+                    - 허용 권한: ALL
+                    - 지점 역할은 본인 지점 발주만. 다른 지점 발주는 없는 발주와 같은 404
+                    - 품목 라인(라인 번호 순)과 처리 이력(기록 순)을 함께 내려준다
+                    - 금액(단가, 라인 금액)은 역할과 관계없이 내려준다
+                    - 출고 창고 가용 재고는 포함하지 않는다 (Inventory에서 따로 조회)
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 발주 ID 형식 오류")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 역할 없음")
+    @ApiResponse(responseCode = "404", description = "SALES_ORDER_NOT_FOUND: 없는 발주 또는 다른 지점 발주")
+    @AllRoles
+    @GetMapping("/{salesOrderId}")
+    public ErpResponse<SalesOrderDetail> getDetail(
+            @PathVariable Long salesOrderId,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.getDetail(salesOrderId, SalesUser.from(jwt)));
+    }
 
     @Operation(
             summary = "발주 요청 등록 (SO-04)",

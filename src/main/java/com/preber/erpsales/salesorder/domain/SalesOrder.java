@@ -121,7 +121,7 @@ public class SalesOrder extends BaseTimeEntity {
     private List<SalesOrderLine> lines = new ArrayList<>();
 
     @OneToMany(mappedBy = "salesOrder", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    @OrderBy("id ASC")
+    @OrderBy("createdAt ASC, id ASC")
     private List<SalesOrderHistory> histories = new ArrayList<>();
 
     // 발주 요청 등록. 라인 번호는 입력 순서대로 1부터 부여하고, 긴급 라인이 하나라도 있으면 헤더도 긴급

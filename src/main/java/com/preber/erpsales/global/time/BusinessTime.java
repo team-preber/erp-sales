@@ -27,4 +27,9 @@ public final class BusinessTime {
     public static int yearOf(Instant instant) {
         return instant.atZone(ZONE).getYear();
     }
+
+    // 서울 날짜의 시작 시각(00:00 +09:00)
+    public static Instant startOf(LocalDate date) {
+        return date.atStartOfDay(ZONE).toInstant();
+    }
 }

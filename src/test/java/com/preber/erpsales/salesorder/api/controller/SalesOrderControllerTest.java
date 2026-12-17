@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
@@ -16,6 +17,18 @@ import com.preber.erpsales.global.security.SalesTestTokens;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
+import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
+import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
+import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
+import com.preber.erpcommon.web.exception.CommonErrorCode;
+import com.preber.erpcommon.web.exception.CommonException;
+import com.preber.erpcommon.web.response.PageResponse;
+import java.time.LocalDate;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.Urgency;
 import com.preber.erpsales.salesorder.exception.ItemUnavailableException;
@@ -76,6 +89,9 @@ class SalesOrderControllerTest {
 
     @MockitoBean
     private SalesOrderCreateService salesOrderCreateService;
+
+    @MockitoBean
+    private SalesOrderQueryService salesOrderQueryService;
 
     private static String branchStaff() {
         return SalesTestTokens.bearer(20L, "이지점", "BRANCH_STAFF", 2L);
@@ -208,6 +224,235 @@ class SalesOrderControllerTest {
                     .willThrow(new SalesException(SalesErrorCode.SHIP_WAREHOUSE_NOT_MAPPED));
 
             assertErrorCode(post(branchStaff(), VALID_BODY), HttpStatus.CONFLICT, "SHIP_WAREHOUSE_NOT_MAPPED");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-01 발주 목록")
+    class Search {
+
+        private MvcTestResult get(String authorization, String query) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + query);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private void givenPage() {
+            SalesOrderSummary summary = SalesOrderSummary.from(savedOrder(),
+                    new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L), LocalDate.of(2026, 12, 14));
+            given(salesOrderQueryService.search(any(), any())).willReturn(
+                    PageResponse.from(new PageImpl<>(List.of(summary), PageRequest.of(0, 10), 1)));
+        }
+
+        @Test
+        @DisplayName("200과 공통 페이지 응답을 돌려준다")
+        void respondsPage() {
+            givenPage();
+
+            MvcTestResult result = get(branchStaff(), "");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].orderNumber").isEqualTo("SO-2026-0001");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].requestedAt")
+                    .isEqualTo("2026-12-14T10:00:00+09:00");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].availableActions")
+                    .isEqualTo(List.of("CANCEL"));
+            assertThat(result).bodyJson().extractingPath("$.data.page").isEqualTo(0);
+            assertThat(result).bodyJson().extractingPath("$.data.size").isEqualTo(10);
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.hasNext").isEqualTo(false);
+        }
+
+        @Test
+        @DisplayName("쿼리 파라미터(쉼표 구분 상태, 날짜)를 검색 조건으로 바꾸고 토큰 사용자를 넘긴다")
+        void bindsQueryParameters() {
+            givenPage();
+            ArgumentCaptor<SalesOrderSearchRequest> request = ArgumentCaptor.forClass(SalesOrderSearchRequest.class);
+
+            get(branchStaff(), "?keyword=SO&branchWarehouseId=3&statuses=REQUESTED,APPROVED"
+                    + "&from=2026-12-01&to=2026-12-10&overdue=true&page=1&size=20&sort=urgency,desc");
+
+            then(salesOrderQueryService).should().search(request.capture(),
+                    eq(new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L)));
+            assertThat(request.getValue()).isEqualTo(new SalesOrderSearchRequest("SO", 3L,
+                    List.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED),
+                    LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 10), true, 1, 20, "urgency,desc"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("모든 역할이 조회할 수 있다")
+        void allowsAllRoles(String role) {
+            givenPage();
+
+            assertThat(get(SalesTestTokens.bearer(10L, "사용자", role, null), "")).hasStatusOk();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, ""), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"?size=51", "?page=-1", "?statuses=DONE", "?from=2026-13-01", "?branchWarehouseId=0"})
+        @DisplayName("검색 조건 형식이 틀리면 400 INVALID_INPUT_VALUE이고 서비스를 부르지 않는다")
+        void rejectsInvalidQuery(String query) {
+            assertErrorCode(get(branchStaff(), query), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("허용하지 않는 정렬은 400 SORT_NOT_ALLOWED")
+        void respondsSortNotAllowed() {
+            given(salesOrderQueryService.search(any(), any()))
+                    .willThrow(new CommonException(CommonErrorCode.SORT_NOT_ALLOWED));
+
+            assertErrorCode(get(branchStaff(), "?sort=requestedAt,asc"), HttpStatus.BAD_REQUEST, "SORT_NOT_ALLOWED");
+        }
+
+        @Test
+        @DisplayName("잘못된 기간은 400 INVALID_PERIOD")
+        void respondsInvalidPeriod() {
+            given(salesOrderQueryService.search(any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.INVALID_PERIOD));
+
+            assertErrorCode(get(branchStaff(), "?from=2026-12-10&to=2026-12-01"),
+                    HttpStatus.BAD_REQUEST, "INVALID_PERIOD");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-03 발주 상세")
+    class Detail {
+
+        private MvcTestResult get(String authorization, String id) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + "/" + id);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        @Test
+        @DisplayName("200과 상세(요약 필드, 라인, 이력)를 돌려주고 시각은 서울 시간(+09:00)")
+        void respondsDetail() {
+            given(salesOrderQueryService.getDetail(eq(1L), any())).willReturn(SalesOrderDetail.from(savedOrder(),
+                    new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L), LocalDate.of(2026, 12, 14)));
+
+            MvcTestResult result = get(branchStaff(), "1");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.orderNumber").isEqualTo("SO-2026-0001");
+            assertThat(result).bodyJson().extractingPath("$.data.requestedAt").isEqualTo("2026-12-14T10:00:00+09:00");
+            assertThat(result).bodyJson().extractingPath("$.data.shippingWarehouseName").isEqualTo("본사 중앙창고");
+            assertThat(result).bodyJson().extractingPath("$.data.approvedAt").isNull();
+            assertThat(result).bodyJson().extractingPath("$.data.availableActions").isEqualTo(List.of("CANCEL"));
+            assertThat(result).bodyJson().extractingPath("$.data.lines[1].lineNumber").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.lines[1].unitPrice").isEqualTo(1500.0);
+            assertThat(result).bodyJson().extractingPath("$.data.lines[1].lineAmount").isEqualTo(4500.0);
+            assertThat(result).bodyJson().extractingPath("$.data.histories[0].action").isEqualTo("REQUEST");
+            assertThat(result).bodyJson().extractingPath("$.data.histories[0].createdAt")
+                    .isEqualTo("2026-12-14T10:00:00+09:00");
+            then(salesOrderQueryService).should().getDetail(1L, new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L));
+        }
+
+        @Test
+        @DisplayName("없거나 볼 수 없는 발주는 404 SALES_ORDER_NOT_FOUND")
+        void respondsNotFound() {
+            given(salesOrderQueryService.getDetail(any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.SALES_ORDER_NOT_FOUND));
+
+            MvcTestResult result = get(branchStaff(), "999");
+
+            assertErrorCode(result, HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND");
+            assertThat(result).bodyJson().doesNotHavePath("$.data");
+        }
+
+        @Test
+        @DisplayName("발주 ID가 숫자가 아니면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidId() {
+            assertErrorCode(get(branchStaff(), "abc"), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, "1"), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-02 발주 현황")
+    class Overview {
+
+        private MvcTestResult get(String authorization, String query) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + "/overview" + query);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private void givenOverview() {
+            given(salesOrderQueryService.getOverview(any(), any()))
+                    .willReturn(new SalesOrderOverview(5L, 3L, 1L, 2L, 1L, 2L, 4L, 5L));
+        }
+
+        @Test
+        @DisplayName("200과 KPI 숫자를 돌려준다")
+        void respondsOverview() {
+            givenOverview();
+
+            MvcTestResult result = get(branchStaff(), "");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.activeCount").isEqualTo(5);
+            assertThat(result).bodyJson().extractingPath("$.data.requestedCount").isEqualTo(3);
+            assertThat(result).bodyJson().extractingPath("$.data.requestedUrgentCount").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.approvedCount").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.approvedOverdueCount").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.overdueCount").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.receivedCount").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.rejectedOrCanceledCount").isEqualTo(5);
+        }
+
+        @Test
+        @DisplayName("/overview는 상세(/{salesOrderId})로 가지 않고, 지점 파라미터와 토큰 사용자를 넘긴다")
+        void routesToOverview() {
+            givenOverview();
+
+            get(branchStaff(), "?branchWarehouseId=3");
+
+            then(salesOrderQueryService).should()
+                    .getOverview(3L, new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L));
+            then(salesOrderQueryService).should(never()).getDetail(any(), any());
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("모든 역할이 조회할 수 있다")
+        void allowsAllRoles(String role) {
+            givenOverview();
+
+            assertThat(get(SalesTestTokens.bearer(10L, "사용자", role, null), "")).hasStatusOk();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"?branchWarehouseId=0", "?branchWarehouseId=abc"})
+        @DisplayName("창고 ID 형식이 틀리면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidBranch(String query) {
+            assertErrorCode(get(branchStaff(), query), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, ""), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         }
     }
 }
