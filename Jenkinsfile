@@ -1,8 +1,10 @@
 /*
- * 서비스 CI 파이프라인 (모든 서비스 레포 공통)
+ * 서비스 CI 파이프라인 (모든 서비스 레포 공통, SERVICE_NAME만 다름)
  * - 브랜치(main, dev), PR: 빌드 + 테스트
+ * - dev 브랜치: 이미지 빌드 후 ECR 푸시 (태그는 커밋 SHA 앞 12자리)
  * - erp-common 의존성을 GitHub Packages에서 받기 위해 빌드 단계에 자격증명 주입
- * - 이미지 빌드,ECR 푸시,배포 단계는 ERP-110에서 추가 예정
+ * - ECR 주소(ECR_REGISTRY)는 Jenkins 전역 환경변수, 로그인은 인스턴스 역할과 credential helper
+ * - 배포 단계는 ERP-110에서 추가 예정
  * 체크아웃은 Organization Folder가 자동으로 하므로 별도 단계 불필요.
  */
 pipeline {
@@ -18,6 +20,11 @@ pipeline {
         disableConcurrentBuilds(abortPrevious: true)
         // 콘솔 로그 각 줄에 시간 표시
         timestamps()
+    }
+
+    environment {
+        // 레포마다 이 값만 다름 (ECR 레포 이름과 같음)
+        SERVICE_NAME = 'erp-sales'
     }
 
     stages {
@@ -39,6 +46,29 @@ pipeline {
                 always {
                     // 성공/실패와 관계없이 테스트 결과를 Jenkins 화면에 수집
                     junit allowEmptyResults: true, testResults: '**/build/test-results/test/*.xml'
+                }
+            }
+        }
+
+        stage('Docker Build & Push') {
+            // dev 브랜치 커밋만 이미지로 만듦 (PR 빌드와 다른 브랜치는 테스트까지만)
+            when { branch 'dev' }
+            steps {
+                script {
+                    String tag = env.GIT_COMMIT.take(12)
+                    String image = "${env.ECR_REGISTRY}/${env.SERVICE_NAME}:${tag}"
+                    // 태그가 Immutable이라 같은 커밋을 다시 push하면 실패함
+                    // 이미 올라간 커밋이면 건너뛰어 재실행해도 실패하지 않게 함
+                    int exists = sh(script: "docker manifest inspect ${image} > /dev/null 2>&1", returnStatus: true)
+                    if (exists == 0) {
+                        echo "${image} 이미 존재하여 건너뜀"
+                    } else {
+                        // 컨텍스트는 레포 루트, .dockerignore가 build/libs의 jar만 남김
+                        sh "docker build -t ${image} ."
+                        sh "docker push ${image}"
+                    }
+                    // 배포할 때 복사하기 쉽도록 빌드 화면 설명에 태그 표시
+                    currentBuild.description = tag
                 }
             }
         }
