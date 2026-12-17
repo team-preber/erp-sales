@@ -104,4 +104,45 @@ class SalesOrderActionPolicyTest {
 
         assertThat(SalesOrderActionPolicy.canView(inStatus(SalesOrderStatus.RECEIVED), user)).isEqualTo(expected);
     }
+
+    /**
+     * 상태와 무관한 역할, 소유 조건 (상태 변경 API의 403 판단)
+     * 픽스처 발주: 지점 창고 2, 요청자 20. 종료 상태(RECEIVED) 발주로 판단해도 결과가 같아야 한다.
+     */
+    @ParameterizedTest(name = "{0}, {1}(사용자 {2}, 창고 {3}) → {4}")
+    @CsvSource(delimiter = '|', value = {
+            "APPROVE | ADMIN          | 1  |   | true",
+            "APPROVE | HQ_MANAGER     | 10 |   | true",
+            "APPROVE | HQ_STAFF       | 11 |   | false",
+            "APPROVE | BRANCH_MANAGER | 21 | 2 | false",
+            "REJECT  | ADMIN          | 1  |   | true",
+            "REJECT  | HQ_MANAGER     | 10 |   | true",
+            "REJECT  | HQ_STAFF       | 11 |   | false",
+            "REJECT  | BRANCH_MANAGER | 21 | 2 | false",
+            "REJECT  | BRANCH_STAFF   | 20 | 2 | false",
+            "CANCEL  | ADMIN          | 1  |   | true",
+            "CANCEL  | HQ_MANAGER     | 10 |   | true",
+            "CANCEL  | HQ_STAFF       | 11 |   | false",
+            "CANCEL  | BRANCH_MANAGER | 21 | 2 | true",
+            "CANCEL  | BRANCH_MANAGER | 31 | 3 | false",
+            "CANCEL  | BRANCH_STAFF   | 20 | 2 | true",
+            "CANCEL  | BRANCH_STAFF   | 22 | 2 | false",
+            "CANCEL  | BRANCH_STAFF   | 20 | 3 | false",
+            "RECEIVE | ADMIN          | 1  |   | false",
+            "RECEIVE | HQ_MANAGER     | 10 |   | false",
+            "RECEIVE | BRANCH_MANAGER | 21 | 2 | true",
+            "RECEIVE | BRANCH_STAFF   | 22 | 2 | true",
+            "RECEIVE | BRANCH_STAFF   | 20 | 3 | false",
+            "REQUEST | ADMIN          | 1  |   | false",
+    })
+    @DisplayName("isPermitted는 상태를 보지 않고 역할과 소유 조건만 본다")
+    void isPermitted(SalesOrderAction action, String role, Long userId, String warehouseId, boolean expected) {
+        SalesUser user = new SalesUser(userId, "사용자", role, warehouse(warehouseId));
+
+        for (SalesOrderStatus status : SalesOrderStatus.values()) {
+            assertThat(SalesOrderActionPolicy.isPermitted(action, inStatus(status), user))
+                    .as("%s 상태", status)
+                    .isEqualTo(expected);
+        }
+    }
 }

@@ -16,7 +16,13 @@ import com.preber.erpcommon.web.response.ErpResponse.FieldErrorResponse;
 import com.preber.erpsales.global.security.SalesTestTokens;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
+import com.preber.erpsales.salesorder.application.SalesOrderCommandService;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
+import com.preber.erpsales.salesorder.api.dto.request.CancelSalesOrderRequest;
+import com.preber.erpsales.salesorder.api.dto.request.RejectSalesOrderRequest;
+import com.preber.erpsales.salesorder.domain.CancelReason;
+import com.preber.erpsales.salesorder.domain.RejectReason;
+import org.springframework.security.access.AccessDeniedException;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
@@ -31,6 +37,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.Urgency;
+import com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture;
 import com.preber.erpsales.salesorder.exception.ItemUnavailableException;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
 import com.preber.erpsales.salesorder.exception.SalesException;
@@ -92,6 +99,9 @@ class SalesOrderControllerTest {
 
     @MockitoBean
     private SalesOrderQueryService salesOrderQueryService;
+
+    @MockitoBean
+    private SalesOrderCommandService salesOrderCommandService;
 
     private static String branchStaff() {
         return SalesTestTokens.bearer(20L, "이지점", "BRANCH_STAFF", 2L);
@@ -453,6 +463,130 @@ class SalesOrderControllerTest {
         @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
         void rejectsWithoutToken() {
             assertErrorCode(get(null, ""), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-06 반려, SO-07 취소")
+    class Decision {
+
+        private static final String REJECT_BODY = """
+                {"version":0,"reasonCode":"OUT_OF_STOCK","memo":"출고 창고 재고 부족"}
+                """;
+        private static final String CANCEL_BODY = """
+                {"version":0,"reasonCode":"BRANCH_WITHDRAWN"}
+                """;
+
+        private MvcTestResult post(String authorization, String action, String body) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.post().uri(BASE_PATH + "/1/" + action)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private static SalesOrderSummary summary(SalesOrderStatus status) {
+            return SalesOrderSummary.from(
+                    SalesOrderFixture.inStatus(status),
+                    new SalesUser(10L, "김본사", "HQ_MANAGER", null), LocalDate.of(2026, 12, 14));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER"})
+        @DisplayName("반려는 200과 반려된 발주 요약을 돌려주고 본문과 토큰 사용자를 넘긴다")
+        void rejects(String role) {
+            given(salesOrderCommandService.reject(eq(1L), any(), any())).willReturn(summary(SalesOrderStatus.REJECTED));
+
+            MvcTestResult result = post(SalesTestTokens.bearer(10L, "김본사", role, null), "reject", REJECT_BODY);
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo("REJECTED");
+            assertThat(result).bodyJson().extractingPath("$.data.availableActions").isEqualTo(List.of());
+            then(salesOrderCommandService).should().reject(1L,
+                    new RejectSalesOrderRequest(0L, RejectReason.OUT_OF_STOCK, "출고 창고 재고 부족"),
+                    new SalesUser(10L, "김본사", role, null));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("반려는 ADMIN, HQ_MANAGER가 아니면 403이고 서비스를 부르지 않는다")
+        void deniesReject(String role) {
+            assertErrorCode(post(SalesTestTokens.bearer(20L, "사용자", role, 2L), "reject", REJECT_BODY),
+                    HttpStatus.FORBIDDEN, "ACCESS_DENIED");
+            then(salesOrderCommandService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("취소는 200과 취소된 발주 요약을 돌려준다")
+        void cancels() {
+            given(salesOrderCommandService.cancel(eq(1L), any(), any())).willReturn(summary(SalesOrderStatus.CANCELED));
+
+            MvcTestResult result = post(branchStaff(), "cancel", CANCEL_BODY);
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo("CANCELED");
+            then(salesOrderCommandService).should().cancel(1L,
+                    new CancelSalesOrderRequest(0L, CancelReason.BRANCH_WITHDRAWN, null),
+                    new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L));
+        }
+
+        @Test
+        @DisplayName("서비스가 권한 없음으로 판단하면 403 ACCESS_DENIED (HQ_STAFF, 다른 직원 요청)")
+        void respondsAccessDeniedFromService() {
+            given(salesOrderCommandService.cancel(any(), any(), any()))
+                    .willThrow(new AccessDeniedException("권한 없음"));
+
+            assertErrorCode(post(SalesTestTokens.bearer(11L, "정본사", "HQ_STAFF", null), "cancel", CANCEL_BODY),
+                    HttpStatus.FORBIDDEN, "ACCESS_DENIED");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "{\"version\":0,\"reasonCode\":\"WRONG\"}",
+                "{\"version\":0}",
+                "{\"reasonCode\":\"OUT_OF_STOCK\"}"})
+        @DisplayName("사유 코드가 없거나 잘못됐거나 version이 없으면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidBody(String body) {
+            assertErrorCode(post(SalesTestTokens.bearer(10L, "김본사", "HQ_MANAGER", null), "reject", body),
+                    HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderCommandService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("반려 사유 코드를 취소에 쓰면 400 INVALID_INPUT_VALUE")
+        void rejectsReasonOfOtherAction() {
+            assertErrorCode(post(branchStaff(), "cancel", "{\"version\":0,\"reasonCode\":\"OUT_OF_STOCK\"}"),
+                    HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+        }
+
+        @Test
+        @DisplayName("사유 OTHER에 메모가 없으면 400 MEMO_REQUIRED")
+        void respondsMemoRequired() {
+            given(salesOrderCommandService.cancel(any(), any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.MEMO_REQUIRED));
+
+            assertErrorCode(post(branchStaff(), "cancel", "{\"version\":0,\"reasonCode\":\"OTHER\"}"),
+                    HttpStatus.BAD_REQUEST, "MEMO_REQUIRED");
+        }
+
+        @Test
+        @DisplayName("상태 오류와 버전 충돌은 409")
+        void respondsConflicts() {
+            given(salesOrderCommandService.cancel(any(), any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.INVALID_STATUS))
+                    .willThrow(new SalesException(SalesErrorCode.VERSION_CONFLICT));
+
+            assertErrorCode(post(branchStaff(), "cancel", CANCEL_BODY), HttpStatus.CONFLICT, "INVALID_STATUS");
+            assertErrorCode(post(branchStaff(), "cancel", CANCEL_BODY), HttpStatus.CONFLICT, "VERSION_CONFLICT");
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(post(null, "reject", REJECT_BODY), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+            assertErrorCode(post(null, "cancel", CANCEL_BODY), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         }
     }
 }
