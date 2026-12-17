@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 
 import com.preber.erpcommon.security.autoconfigure.ErpSecurityAutoConfiguration;
 import com.preber.erpcommon.web.autoconfigure.ErpCommonWebAutoConfiguration;
@@ -19,6 +20,7 @@ import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpcommon.web.exception.CommonErrorCode;
@@ -380,6 +382,77 @@ class SalesOrderControllerTest {
         @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
         void rejectsWithoutToken() {
             assertErrorCode(get(null, "1"), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-02 발주 현황")
+    class Overview {
+
+        private MvcTestResult get(String authorization, String query) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + "/overview" + query);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private void givenOverview() {
+            given(salesOrderQueryService.getOverview(any(), any()))
+                    .willReturn(new SalesOrderOverview(5L, 3L, 1L, 2L, 1L, 2L, 4L, 5L));
+        }
+
+        @Test
+        @DisplayName("200과 KPI 숫자를 돌려준다")
+        void respondsOverview() {
+            givenOverview();
+
+            MvcTestResult result = get(branchStaff(), "");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.activeCount").isEqualTo(5);
+            assertThat(result).bodyJson().extractingPath("$.data.requestedCount").isEqualTo(3);
+            assertThat(result).bodyJson().extractingPath("$.data.requestedUrgentCount").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.approvedCount").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.approvedOverdueCount").isEqualTo(1);
+            assertThat(result).bodyJson().extractingPath("$.data.overdueCount").isEqualTo(2);
+            assertThat(result).bodyJson().extractingPath("$.data.receivedCount").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.rejectedOrCanceledCount").isEqualTo(5);
+        }
+
+        @Test
+        @DisplayName("/overview는 상세(/{salesOrderId})로 가지 않고, 지점 파라미터와 토큰 사용자를 넘긴다")
+        void routesToOverview() {
+            givenOverview();
+
+            get(branchStaff(), "?branchWarehouseId=3");
+
+            then(salesOrderQueryService).should()
+                    .getOverview(3L, new SalesUser(20L, "이지점", "BRANCH_STAFF", 2L));
+            then(salesOrderQueryService).should(never()).getDetail(any(), any());
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("모든 역할이 조회할 수 있다")
+        void allowsAllRoles(String role) {
+            givenOverview();
+
+            assertThat(get(SalesTestTokens.bearer(10L, "사용자", role, null), "")).hasStatusOk();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"?branchWarehouseId=0", "?branchWarehouseId=abc"})
+        @DisplayName("창고 ID 형식이 틀리면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidBranch(String query) {
+            assertErrorCode(get(branchStaff(), query), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, ""), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         }
     }
 }

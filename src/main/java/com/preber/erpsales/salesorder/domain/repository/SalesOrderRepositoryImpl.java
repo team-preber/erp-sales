@@ -1,9 +1,11 @@
 package com.preber.erpsales.salesorder.domain.repository;
 
 import static com.preber.erpsales.salesorder.domain.QSalesOrder.salesOrder;
+import static com.preber.erpsales.salesorder.domain.QSalesOrderHistory.salesOrderHistory;
 import static com.preber.erpsales.salesorder.domain.QSalesOrderLine.salesOrderLine;
 
 import com.preber.erpcommon.web.request.SortSpec;
+import com.preber.erpsales.salesorder.domain.SalesOrderAction;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpsales.salesorder.domain.Urgency;
 import com.querydsl.core.types.Order;
@@ -12,6 +14,8 @@ import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.CaseBuilder;
 import com.querydsl.core.types.dsl.ComparableExpressionBase;
+import com.querydsl.core.types.dsl.NumberExpression;
+import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.Instant;
@@ -68,6 +72,43 @@ public class SalesOrderRepositoryImpl implements SalesOrderRepositoryCustom {
                 .where(where);
 
         return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
+    }
+
+    /**
+     * 조건부 합계(sum(case when ...))로 모든 카운트를 쿼리 1번에 계산한다.
+     * 반려, 취소에는 시각 컬럼이 없어서 REJECT, CANCEL 이력의 기록 시각(created_at)으로 최근 기간을 판단한다.
+     */
+    @Override
+    public SalesOrderOverviewCounts overview(Long branchWarehouseId, LocalDate today, Instant recentFrom, Instant now) {
+        BooleanExpression requested = salesOrder.status.eq(SalesOrderStatus.REQUESTED);
+        BooleanExpression approved = salesOrder.status.eq(SalesOrderStatus.APPROVED);
+        BooleanExpression overdue = overdueAsOf(today);
+        BooleanExpression receivedRecently = salesOrder.status.eq(SalesOrderStatus.RECEIVED)
+                .and(salesOrder.receivedAt.between(recentFrom, now));
+        BooleanExpression closedRecently = salesOrder.status.in(SalesOrderStatus.REJECTED, SalesOrderStatus.CANCELED)
+                .and(JPAExpressions.selectOne()
+                        .from(salesOrderHistory)
+                        .where(salesOrderHistory.salesOrder.eq(salesOrder),
+                                salesOrderHistory.action.in(SalesOrderAction.REJECT, SalesOrderAction.CANCEL),
+                                salesOrderHistory.createdAt.between(recentFrom, now))
+                        .exists());
+
+        return queryFactory
+                .select(Projections.constructor(SalesOrderOverviewCounts.class,
+                        countWhen(requested),
+                        countWhen(requested.and(salesOrder.urgency.eq(Urgency.URGENT))),
+                        countWhen(approved),
+                        countWhen(approved.and(overdue)),
+                        countWhen(overdue),
+                        countWhen(receivedRecently),
+                        countWhen(closedRecently)))
+                .from(salesOrder)
+                .where(branchWarehouseIdEq(branchWarehouseId))
+                .fetchOne();
+    }
+
+    private static NumberExpression<Long> countWhen(BooleanExpression condition) {
+        return new CaseBuilder().when(condition).then(1L).otherwise(0L).sumLong();
     }
 
     private BooleanExpression[] conditionsOf(SalesOrderSearchCondition condition) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.requested;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.times;
@@ -15,11 +16,13 @@ import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.domain.SalesOrderAction;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpsales.salesorder.domain.Urgency;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderListRow;
+import com.preber.erpsales.salesorder.domain.repository.SalesOrderOverviewCounts;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderRepository;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderSearchCondition;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderSortField;
@@ -374,6 +377,54 @@ class SalesOrderQueryServiceTest {
             given(salesOrderRepository.findWithLinesById(1L)).willReturn(Optional.empty());
 
             assertNotFound(HQ_STAFF);
+        }
+    }
+
+    @Nested
+    @DisplayName("현황 (SO-02)")
+    class Overview {
+
+        private static final SalesOrderOverviewCounts COUNTS = new SalesOrderOverviewCounts(3, 1, 2, 1, 2, 4, 5);
+
+        @Test
+        @DisplayName("진행 중은 요청과 승인의 합이고, 최근 30일은 오늘 포함 30일 서울 00:00부터 지금까지")
+        void mapsCountsAndPeriod() {
+            given(salesOrderRepository.overview(any(), any(), any(), any())).willReturn(COUNTS);
+
+            SalesOrderOverview overview = service.getOverview(null, HQ_STAFF);
+
+            assertThat(overview).isEqualTo(new SalesOrderOverview(5L, 3L, 1L, 2L, 1L, 2L, 4L, 5L));
+            then(salesOrderRepository).should().overview(null, TODAY,
+                    BusinessTime.startOf(TODAY.minusDays(29)), NOW);
+        }
+
+        @Test
+        @DisplayName("지점 역할은 보낸 지점을 무시하고 본인 지점으로 고정한다")
+        void fixesBranch() {
+            given(salesOrderRepository.overview(any(), any(), any(), any())).willReturn(COUNTS);
+
+            service.getOverview(3L, BRANCH_STAFF);
+
+            then(salesOrderRepository).should().overview(eq(2L), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("본사 역할은 보낸 지점을 그대로 쓴다")
+        void usesRequestedBranchForHq() {
+            given(salesOrderRepository.overview(any(), any(), any(), any())).willReturn(COUNTS);
+
+            service.getOverview(3L, HQ_STAFF);
+
+            then(salesOrderRepository).should().overview(eq(3L), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("소속 창고가 없는 지점 사용자는 조회하지 않고 모두 0")
+        void returnsZerosForBranchUserWithoutWarehouse() {
+            SalesOrderOverview overview = service.getOverview(null, new SalesUser(20L, "이지점", "BRANCH_STAFF", null));
+
+            assertThat(overview).isEqualTo(new SalesOrderOverview(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L));
+            then(salesOrderRepository).shouldHaveNoInteractions();
         }
     }
 }

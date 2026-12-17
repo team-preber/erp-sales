@@ -9,6 +9,7 @@ import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
@@ -16,7 +17,9 @@ import com.preber.erpsales.salesorder.domain.SalesOrder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
@@ -28,6 +31,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -72,6 +76,29 @@ public class SalesOrderController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         return ErpResponse.ok(salesOrderQueryService.search(request, SalesUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "발주 현황 KPI (SO-02)",
+            description = """
+                    - 허용 권한: ALL
+                    - 목록의 기간, 상태 필터와 무관하게 지금 기준으로 집계
+                    - 지점 범위는 목록과 같다 (지점 역할은 본인 지점으로 고정, branchWarehouseId 무시)
+                    - 지연: 요청 또는 승인 상태이고 도착 희망일이 오늘(서울)보다 이전
+                    - 도착 완료, 반려와 취소는 오늘 포함 최근 30일
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 창고 ID 형식 오류")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 역할 없음")
+    @AllRoles
+    @GetMapping("/overview")
+    public ErpResponse<SalesOrderOverview> getOverview(
+            @Parameter(description = "요청 지점 창고 ID (본사 역할만 적용)", example = "102")
+            @RequestParam(required = false) @Positive(message = "창고 ID는 양수여야 합니다.") Long branchWarehouseId,
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.getOverview(branchWarehouseId, SalesUser.from(jwt)));
     }
 
     @Operation(

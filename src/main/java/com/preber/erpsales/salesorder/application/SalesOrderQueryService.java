@@ -10,16 +10,19 @@ import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
+import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.SalesOrderActionPolicy;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
+import com.preber.erpsales.salesorder.domain.repository.SalesOrderOverviewCounts;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderRepository;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderSearchCondition;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderSortField;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
 import com.preber.erpsales.salesorder.exception.SalesException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
@@ -32,7 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 발주 조회 (SO-01 목록, SO-03 상세)
+ * 발주 조회 (SO-01 목록, SO-02 현황, SO-03 상세)
  */
 @Service
 @RequiredArgsConstructor
@@ -42,6 +45,7 @@ public class SalesOrderQueryService {
     static final String DEFAULT_SORT = "requestedAt,desc";
     static final int DEFAULT_PERIOD_DAYS = 90;
     static final int MAX_PERIOD_DAYS = 365;
+    static final int RECENT_DAYS = 30;
     private static final Set<SalesOrderStatus> DEFAULT_STATUSES =
             EnumSet.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED);
 
@@ -62,14 +66,13 @@ public class SalesOrderQueryService {
         validatePeriod(from, to);
         Pageable pageable = PageRequestFactory.of(request.page(), request.size());
 
-        boolean hq = SalesOrderActionPolicy.seesAllBranches(user);
-        // 소속 창고가 없는 지점 사용자는 볼 수 있는 발주가 없다. 조건을 비우면 전체가 보이므로 쿼리하지 않는다.
-        if (!hq && user.warehouseId() == null) {
+        BranchScope scope = BranchScope.of(user, request.branchWarehouseId());
+        if (!scope.visible()) {
             return PageResponse.from(Page.empty(pageable));
         }
         SalesOrderSearchCondition condition = new SalesOrderSearchCondition(
                 request.keyword(),
-                hq ? request.branchWarehouseId() : user.warehouseId(),
+                scope.branchWarehouseId(),
                 statusesOf(request.statuses()),
                 BusinessTime.startOf(from),
                 BusinessTime.startOf(to.plusDays(1)),
@@ -77,6 +80,23 @@ public class SalesOrderQueryService {
 
         return PageResponse.from(salesOrderRepository.search(condition, sort, pageable)
                 .map(row -> SalesOrderSummary.from(row, user, today)));
+    }
+
+    /**
+     * SO-02 발주 현황 (KPI)
+     * 목록의 기간, 상태 필터와 무관하게 지금 기준으로 집계한다. 지점 범위는 목록과 같다.
+     * 도착 완료, 반려와 취소는 오늘 포함 최근 30일 [서울 (오늘 - 29일) 00:00, 지금]
+     */
+    public SalesOrderOverview getOverview(Long branchWarehouseId, SalesUser user) {
+        BranchScope scope = BranchScope.of(user, branchWarehouseId);
+        if (!scope.visible()) {
+            return SalesOrderOverview.from(SalesOrderOverviewCounts.EMPTY);
+        }
+        Instant now = clock.instant();
+        LocalDate today = BusinessTime.dateOf(now);
+        Instant recentFrom = BusinessTime.startOf(today.minusDays(RECENT_DAYS - 1));
+        return SalesOrderOverview.from(
+                salesOrderRepository.overview(scope.branchWarehouseId(), today, recentFrom, now));
     }
 
     /**
@@ -116,5 +136,21 @@ public class SalesOrderQueryService {
             return DEFAULT_STATUSES;
         }
         return EnumSet.copyOf(statuses);
+    }
+
+    /**
+     * 목록과 현황이 함께 쓰는 지점 범위
+     * - 본사 역할: 요청한 지점 창고 (null이면 전체)
+     * - 그 외 역할: 요청 값을 무시하고 토큰의 소속 지점으로 고정. 소속 창고가 없으면 볼 수 있는 발주가 없다(visible = false).
+     *   조건을 비우면 전체가 보이므로 이때는 쿼리하지 않는다.
+     */
+    private record BranchScope(boolean visible, Long branchWarehouseId) {
+
+        static BranchScope of(SalesUser user, Long requestedBranchWarehouseId) {
+            if (SalesOrderActionPolicy.seesAllBranches(user)) {
+                return new BranchScope(true, requestedBranchWarehouseId);
+            }
+            return new BranchScope(user.warehouseId() != null, user.warehouseId());
+        }
     }
 }
