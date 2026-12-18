@@ -17,6 +17,10 @@ import com.preber.erpsales.global.security.SalesTestTokens;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.application.SalesOrderCommandService;
+import com.preber.erpsales.salesorder.application.SalesOrderStockTransitionService;
+import com.preber.erpsales.salesorder.api.dto.request.ApproveSalesOrderRequest;
+import com.preber.erpsales.salesorder.api.dto.request.ReceiveSalesOrderRequest;
+import com.preber.erpsales.salesorder.exception.InsufficientStockException;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.api.dto.request.CancelSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.RejectSalesOrderRequest;
@@ -102,6 +106,9 @@ class SalesOrderControllerTest {
 
     @MockitoBean
     private SalesOrderCommandService salesOrderCommandService;
+
+    @MockitoBean
+    private SalesOrderStockTransitionService salesOrderStockTransitionService;
 
     private static String branchStaff() {
         return SalesTestTokens.bearer(20L, "이지점", "BRANCH_STAFF", 2L);
@@ -587,6 +594,144 @@ class SalesOrderControllerTest {
         void rejectsWithoutToken() {
             assertErrorCode(post(null, "reject", REJECT_BODY), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
             assertErrorCode(post(null, "cancel", CANCEL_BODY), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+    }
+
+    @Nested
+    @DisplayName("SO-05 승인, SO-08 도착 확인")
+    class StockTransition {
+
+        private static final String APPROVE_BODY = """
+                {"version":0}
+                """;
+        private static final String RECEIVE_BODY = """
+                {"version":1,"arrivalDate":"2026-12-14","arrivalMemo":" 포장 일부 파손 "}
+                """;
+
+        private MvcTestResult post(String authorization, String action, String body) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.post().uri(BASE_PATH + "/1/" + action)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private static SalesOrderSummary summary(SalesOrderStatus status) {
+            return SalesOrderSummary.from(SalesOrderFixture.inStatus(status),
+                    new SalesUser(10L, "김본사", "HQ_MANAGER", null), LocalDate.of(2026, 12, 14));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER"})
+        @DisplayName("승인은 200과 승인된 발주 요약을 돌려주고 본문과 토큰 사용자를 넘긴다")
+        void approves(String role) {
+            given(salesOrderStockTransitionService.approve(eq(1L), any(), any()))
+                    .willReturn(summary(SalesOrderStatus.APPROVED));
+
+            MvcTestResult result = post(SalesTestTokens.bearer(10L, "김본사", role, null), "approve", APPROVE_BODY);
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo("APPROVED");
+            then(salesOrderStockTransitionService).should().approve(1L, new ApproveSalesOrderRequest(0L),
+                    new SalesUser(10L, "김본사", role, null));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"HQ_STAFF", "BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("승인은 ADMIN, HQ_MANAGER가 아니면 403이고 서비스를 부르지 않는다")
+        void deniesApprove(String role) {
+            assertErrorCode(post(SalesTestTokens.bearer(20L, "사용자", role, 2L), "approve", APPROVE_BODY),
+                    HttpStatus.FORBIDDEN, "ACCESS_DENIED");
+            then(salesOrderStockTransitionService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("재고 부족이면 409 INSUFFICIENT_STOCK과 라인별 errors")
+        void respondsInsufficientStockWithErrors() {
+            given(salesOrderStockTransitionService.approve(any(), any(), any()))
+                    .willThrow(new InsufficientStockException(
+                            List.of(new FieldErrorResponse("lines[1].quantity", "현재고 2, 요청 3"))));
+
+            MvcTestResult result = post(SalesTestTokens.bearer(10L, "김본사", "HQ_MANAGER", null), "approve", APPROVE_BODY);
+
+            assertErrorCode(result, HttpStatus.CONFLICT, "INSUFFICIENT_STOCK");
+            assertThat(result).bodyJson().extractingPath("$.errors[0].field").isEqualTo("lines[1].quantity");
+            assertThat(result).bodyJson().extractingPath("$.errors[0].reason").isEqualTo("현재고 2, 요청 3");
+        }
+
+        @Test
+        @DisplayName("재고 반영 실패는 503 INVENTORY_SERVICE_UNAVAILABLE")
+        void respondsStockServiceUnavailable() {
+            given(salesOrderStockTransitionService.approve(any(), any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.STOCK_SERVICE_UNAVAILABLE));
+
+            assertErrorCode(post(SalesTestTokens.bearer(10L, "김본사", "HQ_MANAGER", null), "approve", APPROVE_BODY),
+                    HttpStatus.SERVICE_UNAVAILABLE, "INVENTORY_SERVICE_UNAVAILABLE");
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("도착 확인은 200이고 메모 공백을 정리한 본문과 토큰 사용자를 넘긴다")
+        void receives(String role) {
+            given(salesOrderStockTransitionService.receive(eq(1L), any(), any()))
+                    .willReturn(summary(SalesOrderStatus.RECEIVED));
+
+            MvcTestResult result = post(SalesTestTokens.bearer(20L, "이지점", role, 2L), "receive", RECEIVE_BODY);
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo("RECEIVED");
+            then(salesOrderStockTransitionService).should().receive(1L,
+                    new ReceiveSalesOrderRequest(1L, LocalDate.of(2026, 12, 14), "포장 일부 파손"),
+                    new SalesUser(20L, "이지점", role, 2L));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF"})
+        @DisplayName("도착 확인은 지점 역할이 아니면 403")
+        void deniesReceive(String role) {
+            assertErrorCode(post(SalesTestTokens.bearer(10L, "본사", role, null), "receive", RECEIVE_BODY),
+                    HttpStatus.FORBIDDEN, "ACCESS_DENIED");
+            then(salesOrderStockTransitionService).shouldHaveNoInteractions();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {
+                "{\"arrivalDate\":\"2026-12-14\"}",
+                "{\"version\":1}",
+                "{\"version\":1,\"arrivalDate\":\"2026-13-01\"}"})
+        @DisplayName("도착 확인 본문에 version이나 도착일이 없거나 날짜 형식이 틀리면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidReceiveBody(String body) {
+            assertErrorCode(post(branchStaff(), "receive", body), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderStockTransitionService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("승인 본문에 version이 없으면 400 INVALID_INPUT_VALUE")
+        void rejectsApproveWithoutVersion() {
+            assertErrorCode(post(SalesTestTokens.bearer(10L, "김본사", "HQ_MANAGER", null), "approve", "{}"),
+                    HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+        }
+
+        @Test
+        @DisplayName("도착일 범위 오류는 400 INVALID_ARRIVAL_DATE, 상태와 버전 오류는 409")
+        void respondsBusinessErrors() {
+            given(salesOrderStockTransitionService.receive(any(), any(), any()))
+                    .willThrow(new SalesException(SalesErrorCode.ARRIVAL_DATE_OUT_OF_RANGE))
+                    .willThrow(new SalesException(SalesErrorCode.INVALID_STATUS))
+                    .willThrow(new SalesException(SalesErrorCode.VERSION_CONFLICT));
+
+            assertErrorCode(post(branchStaff(), "receive", RECEIVE_BODY), HttpStatus.BAD_REQUEST, "INVALID_ARRIVAL_DATE");
+            assertErrorCode(post(branchStaff(), "receive", RECEIVE_BODY), HttpStatus.CONFLICT, "INVALID_STATUS");
+            assertErrorCode(post(branchStaff(), "receive", RECEIVE_BODY), HttpStatus.CONFLICT, "VERSION_CONFLICT");
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401")
+        void rejectsWithoutToken() {
+            assertErrorCode(post(null, "approve", APPROVE_BODY), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+            assertErrorCode(post(null, "receive", RECEIVE_BODY), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
         }
     }
 }

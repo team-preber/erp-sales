@@ -27,6 +27,10 @@ spring:
           item:
             connect-timeout: 2000
             read-timeout: 3000
+          # 재고 반영은 Inventory가 재고 행을 잠그고 쓰므로 조회보다 조금 더 기다린다.
+          inventory-sales-order-stock:
+            connect-timeout: 2000
+            read-timeout: 5000
 
   # JWT 검증. 공개키는 User/Auth의 서명 키와 짝이어야 하며 저장소에 두지 않고 환경 변수로 받는다.
   # 필터 체인과 역할 검사는 erp-common-security가 자동 설정한다.

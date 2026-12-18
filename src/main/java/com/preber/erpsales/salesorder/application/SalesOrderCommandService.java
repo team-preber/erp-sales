@@ -7,15 +7,12 @@ import com.preber.erpsales.salesorder.api.dto.request.RejectSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.SalesOrderAction;
-import com.preber.erpsales.salesorder.domain.SalesOrderActionPolicy;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderRepository;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
 import com.preber.erpsales.salesorder.exception.SalesException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,17 +56,7 @@ public class SalesOrderCommandService {
         }
     }
 
-    // 응답에 품목 수와 총 수량이 필요해 라인을 함께 읽는다 (SO-03과 같은 조회).
     private SalesOrder loadForChange(Long salesOrderId, Long version, SalesOrderAction action, SalesUser user) {
-        SalesOrder order = salesOrderRepository.findWithLinesById(salesOrderId)
-                .filter(found -> SalesOrderActionPolicy.canView(found, user))
-                .orElseThrow(() -> new SalesException(SalesErrorCode.SALES_ORDER_NOT_FOUND));
-        if (!SalesOrderActionPolicy.isPermitted(action, order, user)) {
-            throw new AccessDeniedException("발주 " + action + " 권한이 없습니다.");
-        }
-        if (!Objects.equals(order.getVersion(), version)) {
-            throw new SalesException(SalesErrorCode.VERSION_CONFLICT);
-        }
-        return order;
+        return SalesOrderChangeGuard.load(salesOrderRepository, salesOrderId, version, action, user);
     }
 }
