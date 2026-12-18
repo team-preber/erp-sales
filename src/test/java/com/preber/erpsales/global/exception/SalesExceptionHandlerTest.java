@@ -20,7 +20,7 @@ class SalesExceptionHandlerTest {
     void respondsItemUnavailableWithErrors() {
         List<FieldErrorResponse> errors = List.of(new FieldErrorResponse("lines[2].itemId", "등록되지 않은 부품입니다. (부품 ID 999)"));
 
-        ErpResponse<Void> response = handler.handleItemUnavailable(new ItemUnavailableException(errors));
+        ErpResponse<Void> response = handler.handleLineErrors(new ItemUnavailableException(errors));
 
         assertThat(response.getStatus()).isEqualTo(400);
         assertThat(response.getCode()).isEqualTo("ITEM_UNAVAILABLE");

@@ -95,7 +95,8 @@ public final class SalesOrderActionPolicy {
         return isPermitted(action, Target.of(order), user);
     }
 
-    private static boolean statusAllows(SalesOrderAction action, SalesOrderStatus status) {
+    // 상태 조건만 본다. 재고 반영 전 상태 사전 확인(409 INVALID_STATUS)에 쓴다.
+    public static boolean statusAllows(SalesOrderAction action, SalesOrderStatus status) {
         return switch (action) {
             case APPROVE, REJECT, CANCEL -> status == SalesOrderStatus.REQUESTED;
             case RECEIVE -> status == SalesOrderStatus.APPROVED;

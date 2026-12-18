@@ -1,8 +1,8 @@
 package com.preber.erpsales.global.exception;
 
 import com.preber.erpcommon.web.response.ErpResponse;
-import com.preber.erpsales.salesorder.exception.ItemUnavailableException;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
+import com.preber.erpsales.salesorder.exception.SalesLineErrorException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -19,9 +19,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SalesExceptionHandler {
 
-    // 문제 부품 라인을 errors 배열에 담아 400 ITEM_UNAVAILABLE로 응답
-    @ExceptionHandler(ItemUnavailableException.class)
-    public ErpResponse<Void> handleItemUnavailable(ItemUnavailableException exception) {
+    // 문제 라인을 errors 배열에 담아 응답 (400 ITEM_UNAVAILABLE, 409 INSUFFICIENT_STOCK)
+    @ExceptionHandler(SalesLineErrorException.class)
+    public ErpResponse<Void> handleLineErrors(SalesLineErrorException exception) {
         return ErpResponse.failure(exception.getErrorCode(), exception.getErrors());
     }
 
