@@ -4,7 +4,9 @@
  * - dev 브랜치: 이미지 빌드 후 ECR 푸시 (태그는 커밋 SHA 앞 12자리)
  * - erp-common 의존성을 GitHub Packages에서 받기 위해 빌드 단계에 자격증명 주입
  * - ECR 주소(ECR_REGISTRY)는 Jenkins 전역 환경변수, 로그인은 인스턴스 역할과 credential helper
- * - 배포 단계는 ERP-110에서 추가 예정
+ * - dev 브랜치: 이미지 푸시 후 배포 EC2에 SSH로 접속해 deploy.sh로 이 서비스만 교체
+ *   (헬스체크 통과까지 기다리고, 실패하면 이전 태그로 되돌린 뒤 빌드 실패)
+ * - 배포 EC2 주소(APP_HOST)는 Jenkins 전역 환경변수, SSH 키는 erp-app-ssh 자격증명
  * 체크아웃은 Organization Folder가 자동으로 하므로 별도 단계 불필요.
  */
 pipeline {
@@ -69,6 +71,18 @@ pipeline {
                     }
                     // 배포할 때 복사하기 쉽도록 빌드 화면 설명에 태그 표시
                     currentBuild.description = tag
+                }
+            }
+        }
+
+        stage('Deploy') {
+            // dev 브랜치만 배포 EC2에 반영 (PR 빌드와 다른 브랜치는 배포하지 않음)
+            when { branch 'dev' }
+            steps {
+                // 배포 EC2에서 .env의 이 서비스 태그를 바꾸고 이 서비스 컨테이너만 교체
+                // deploy.sh가 헬스체크 실패 시 이전 태그로 되돌리고 종료 코드 1을 주므로 이 단계도 실패함
+                sshagent(credentials: ['erp-app-ssh']) {
+                    sh "ssh -o StrictHostKeyChecking=accept-new ubuntu@${env.APP_HOST} '/opt/erp/erp-infra/deploy/deploy.sh ${env.SERVICE_NAME} ${env.GIT_COMMIT.take(12)}'"
                 }
             }
         }
