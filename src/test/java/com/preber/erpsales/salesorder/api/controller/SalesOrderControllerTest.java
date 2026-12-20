@@ -28,7 +28,9 @@ import com.preber.erpsales.salesorder.domain.CancelReason;
 import com.preber.erpsales.salesorder.domain.RejectReason;
 import org.springframework.security.access.AccessDeniedException;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
+import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.PendingSalesOrder;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
@@ -463,6 +465,86 @@ class SalesOrderControllerTest {
         @DisplayName("창고 ID 형식이 틀리면 400 INVALID_INPUT_VALUE")
         void rejectsInvalidBranch(String query) {
             assertErrorCode(get(branchStaff(), query), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("토큰이 없으면 401 UNAUTHORIZED")
+        void rejectsWithoutToken() {
+            assertErrorCode(get(null, ""), HttpStatus.UNAUTHORIZED, "UNAUTHORIZED");
+        }
+    }
+
+    @Nested
+    @DisplayName("DA-02 처리 대기 발주")
+    class Pending {
+
+        private static final PendingSalesOrder ORDER = new PendingSalesOrder(4L, "SO-2026-0004", "서울 강남지점",
+                SalesOrderStatus.REQUESTED, Instant.parse("2026-12-01T00:00:00Z"), LocalDate.of(2026, 12, 20));
+
+        private MvcTestResult get(String authorization, String query) {
+            MockMvcTester.MockMvcRequestBuilder request = mvc.get().uri(BASE_PATH + "/pending" + query);
+            if (authorization != null) {
+                request.header(HttpHeaders.AUTHORIZATION, authorization);
+            }
+            return request.exchange();
+        }
+
+        private static String hqStaff() {
+            return SalesTestTokens.bearer(11L, "정본사", "HQ_STAFF", null);
+        }
+
+        @Test
+        @DisplayName("type을 생략하면 승인 대기를 조회하고 요청 시각은 서울 시간으로 내려간다")
+        void defaultsToRequested() {
+            given(salesOrderQueryService.getPendingOrders(PendingSalesOrderType.REQUESTED)).willReturn(List.of(ORDER));
+
+            MvcTestResult result = get(hqStaff(), "");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data[0].id").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data[0].orderNumber").isEqualTo("SO-2026-0004");
+            assertThat(result).bodyJson().extractingPath("$.data[0].branchName").isEqualTo("서울 강남지점");
+            assertThat(result).bodyJson().extractingPath("$.data[0].status").isEqualTo("REQUESTED");
+            assertThat(result).bodyJson().extractingPath("$.data[0].requestedAt").isEqualTo("2026-12-01T09:00:00+09:00");
+            assertThat(result).bodyJson().extractingPath("$.data[0].desiredArrivalDate").isEqualTo("2026-12-20");
+            then(salesOrderQueryService).should(never()).getDetail(any(), any());
+        }
+
+        @Test
+        @DisplayName("type=OVERDUE면 장기 대기를 조회한다")
+        void overdue() {
+            given(salesOrderQueryService.getPendingOrders(any())).willReturn(List.of());
+
+            MvcTestResult result = get(hqStaff(), "?type=OVERDUE");
+
+            assertThat(result).hasStatusOk();
+            assertThat(result).bodyJson().extractingPath("$.data").asArray().isEmpty();
+            then(salesOrderQueryService).should().getPendingOrders(PendingSalesOrderType.OVERDUE);
+        }
+
+        @Test
+        @DisplayName("알 수 없는 type이면 400 INVALID_INPUT_VALUE")
+        void rejectsUnknownType() {
+            assertErrorCode(get(hqStaff(), "?type=SHIPPED"), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF"})
+        @DisplayName("본사 역할은 조회할 수 있다")
+        void allowsHqRoles(String role) {
+            given(salesOrderQueryService.getPendingOrders(any())).willReturn(List.of());
+
+            assertThat(get(SalesTestTokens.bearer(10L, "사용자", role, null), "")).hasStatusOk();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"BRANCH_MANAGER", "BRANCH_STAFF"})
+        @DisplayName("지점 역할은 403 ACCESS_DENIED")
+        void deniesBranchRoles(String role) {
+            assertErrorCode(get(SalesTestTokens.bearer(20L, "이지점", role, 2L), ""), HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED");
             then(salesOrderQueryService).shouldHaveNoInteractions();
         }
 

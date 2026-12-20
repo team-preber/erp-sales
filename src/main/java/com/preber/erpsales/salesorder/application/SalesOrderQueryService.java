@@ -8,7 +8,9 @@ import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
+import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.PendingSalesOrder;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
@@ -28,6 +30,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.data.domain.Limit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -35,7 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 발주 조회 (SO-01 목록, SO-02 현황, SO-03 상세)
+ * 발주 조회 (SO-01 목록, SO-02 현황, SO-03 상세, DA-02 처리 대기)
  */
 @Service
 @RequiredArgsConstructor
@@ -46,6 +49,7 @@ public class SalesOrderQueryService {
     static final int DEFAULT_PERIOD_DAYS = 90;
     static final int MAX_PERIOD_DAYS = 365;
     static final int RECENT_DAYS = 30;
+    static final int PENDING_LIMIT = 5;
     private static final Set<SalesOrderStatus> DEFAULT_STATUSES =
             EnumSet.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED);
 
@@ -97,6 +101,21 @@ public class SalesOrderQueryService {
         Instant recentFrom = BusinessTime.startOf(today.minusDays(RECENT_DAYS - 1));
         return SalesOrderOverview.from(
                 salesOrderRepository.overview(scope.branchWarehouseId(), today, recentFrom, now));
+    }
+
+    /**
+     * DA-02 처리 대기 발주 (본사 대시보드 전용)
+     * 목록(SO-01)과 달리 요청일 기간 제한 없이 전체 지점의 대기 발주에서 오래 기다린 순서로 상위 몇 건만 고른다.
+     * 탭 건수는 SO-02의 requestedCount, approvedOverdueCount와 같은 기준이다.
+     */
+    public List<PendingSalesOrder> getPendingOrders(PendingSalesOrderType type) {
+        Limit limit = Limit.of(PENDING_LIMIT);
+        List<SalesOrder> orders = switch (type) {
+            case REQUESTED -> salesOrderRepository.findOldestByStatus(SalesOrderStatus.REQUESTED, limit);
+            case OVERDUE -> salesOrderRepository.findOverdueByStatus(
+                    SalesOrderStatus.APPROVED, BusinessTime.today(clock), limit);
+        };
+        return orders.stream().map(PendingSalesOrder::from).toList();
     }
 
     /**

@@ -5,14 +5,17 @@ import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.security.AllRoles;
 import com.preber.erpsales.global.security.BranchRoles;
 import com.preber.erpsales.global.security.HqManagerRoles;
+import com.preber.erpsales.global.security.HqRoles;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.request.ApproveSalesOrderRequest;
+import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType;
 import com.preber.erpsales.salesorder.api.dto.request.CancelSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.CreateSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.ReceiveSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.RejectSalesOrderRequest;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
+import com.preber.erpsales.salesorder.api.dto.response.PendingSalesOrder;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderDetail;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
@@ -28,6 +31,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.time.Clock;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -108,6 +112,28 @@ public class SalesOrderController {
             @AuthenticationPrincipal Jwt jwt
     ) {
         return ErpResponse.ok(salesOrderQueryService.getOverview(branchWarehouseId, SalesUser.from(jwt)));
+    }
+
+    @Operation(
+            summary = "처리 대기 발주 (DA-02)",
+            description = """
+                    - 허용 권한: ADMIN, HQ_MANAGER, HQ_STAFF
+                    - 본사 대시보드 처리 대기 탭 전용. 전체 지점 발주를 대상으로 한다
+                    - REQUESTED: 승인 대기 발주를 요청 일시가 이른 순서로
+                    - OVERDUE: 승인 상태이고 도착 희망일이 오늘(서울)보다 이전인 발주를 희망일이 이른 순서로
+                    - 목록(SO-01)과 달리 요청일 기간 제한 없이 상위 몇 건만 주고 페이지는 없다. 탭 건수는 SO-02를 쓴다
+                    """
+    )
+    @ApiResponse(responseCode = "200", description = "조회 성공")
+    @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: 알 수 없는 type")
+    @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: 본사 역할이 아님")
+    @HqRoles
+    @GetMapping("/pending")
+    public ErpResponse<List<PendingSalesOrder>> getPendingOrders(
+            @Parameter(description = "처리 대기 탭 (REQUESTED, OVERDUE)", example = "REQUESTED")
+            @RequestParam(defaultValue = "REQUESTED") PendingSalesOrderType type
+    ) {
+        return ErpResponse.ok(salesOrderQueryService.getPendingOrders(type));
     }
 
     @Operation(
