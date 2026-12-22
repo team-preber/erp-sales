@@ -8,6 +8,7 @@ import com.preber.erpcommon.web.request.SortSpec;
 import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
+import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.PendingSalesOrder;
@@ -30,7 +31,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import org.springframework.data.domain.Limit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -49,7 +49,6 @@ public class SalesOrderQueryService {
     static final int DEFAULT_PERIOD_DAYS = 90;
     static final int MAX_PERIOD_DAYS = 365;
     static final int RECENT_DAYS = 30;
-    static final int PENDING_LIMIT = 5;
     private static final Set<SalesOrderStatus> DEFAULT_STATUSES =
             EnumSet.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED);
 
@@ -105,17 +104,17 @@ public class SalesOrderQueryService {
 
     /**
      * DA-02 처리 대기 발주 (본사 대시보드 전용)
-     * 목록(SO-01)과 달리 요청일 기간 제한 없이 전체 지점의 대기 발주에서 오래 기다린 순서로 상위 몇 건만 고른다.
-     * 탭 건수는 SO-02의 requestedCount, approvedOverdueCount와 같은 기준이다.
+     * 목록(SO-01)과 달리 요청일 기간 제한 없이 전체 지점의 대기 발주를 오래 기다린 순서로 페이지로 나눠 준다.
+     * type을 생략하면 승인 대기다. 전체 건수는 SO-02의 requestedCount, approvedOverdueCount와 같은 기준이다.
      */
-    public List<PendingSalesOrder> getPendingOrders(PendingSalesOrderType type) {
-        Limit limit = Limit.of(PENDING_LIMIT);
-        List<SalesOrder> orders = switch (type) {
-            case REQUESTED -> salesOrderRepository.findOldestByStatus(SalesOrderStatus.REQUESTED, limit);
+    public PageResponse<PendingSalesOrder> getPendingOrders(PendingSalesOrderSearchRequest request) {
+        Pageable pageable = PageRequestFactory.of(request.page(), request.size());
+        Page<SalesOrder> orders = switch (request.type() == null ? PendingSalesOrderType.REQUESTED : request.type()) {
+            case REQUESTED -> salesOrderRepository.findOldestByStatus(SalesOrderStatus.REQUESTED, pageable);
             case OVERDUE -> salesOrderRepository.findOverdueByStatus(
-                    SalesOrderStatus.APPROVED, BusinessTime.today(clock), limit);
+                    SalesOrderStatus.APPROVED, BusinessTime.today(clock), pageable);
         };
-        return orders.stream().map(PendingSalesOrder::from).toList();
+        return PageResponse.from(orders.map(PendingSalesOrder::from));
     }
 
     /**

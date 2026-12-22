@@ -3,12 +3,16 @@ package com.preber.erpsales.salesorder.application;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.BRANCH_STAFF;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.HQ_MANAGER;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.line;
+import static com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType.OVERDUE;
+import static com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType.REQUESTED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.preber.erpcommon.querydsl.autoconfigure.ErpQuerydslAutoConfiguration;
 import com.preber.erpcommon.testsupport.container.EnablePostgresTestContainer;
+import com.preber.erpcommon.web.response.PageResponse;
 import com.preber.erpsales.global.config.JpaAuditingConfig;
 import com.preber.erpsales.global.time.BusinessTime;
+import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType;
 import com.preber.erpsales.salesorder.api.dto.response.PendingSalesOrder;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
@@ -94,12 +98,17 @@ class SalesOrderPendingQueryTest {
         entityManager.clear();
     }
 
-    private List<String> orderNumbers(PendingSalesOrderType type) {
-        return salesOrderQueryService.getPendingOrders(type).stream().map(PendingSalesOrder::orderNumber).toList();
+
+    private PageResponse<PendingSalesOrder> pending(PendingSalesOrderType type, Integer page, Integer size) {
+        return salesOrderQueryService.getPendingOrders(new PendingSalesOrderSearchRequest(type, page, size));
+    }
+
+    private List<String> orderNumbers(PendingSalesOrderType type, Integer page, Integer size) {
+        return pending(type, page, size).getContent().stream().map(PendingSalesOrder::orderNumber).toList();
     }
 
     @Test
-    @DisplayName("승인 대기는 요청 상태만 오래 기다린 순서로 5건까지, 요청일 제한 없이 고른다")
+    @DisplayName("승인 대기는 요청 상태만 오래 기다린 순서로, 요청일 제한 없이 고른다")
     void requestedOldestFirst() {
         LocalDate desired = LocalDate.of(2026, 12, 30);
         SalesOrder rejected = requested("SO-R", BusinessTime.startOf(LocalDate.of(2024, 1, 1)), desired);
@@ -114,7 +123,9 @@ class SalesOrderPendingQueryTest {
                 approved("SO-A", BusinessTime.startOf(LocalDate.of(2024, 1, 1)), desired),
                 rejected);
 
-        assertThat(orderNumbers(PendingSalesOrderType.REQUESTED)).containsExactly("SO-1", "SO-2", "SO-3", "SO-4", "SO-5");
+        assertThat(orderNumbers(REQUESTED, 0, 5)).containsExactly("SO-1", "SO-2", "SO-3", "SO-4", "SO-5");
+        assertThat(orderNumbers(REQUESTED, null, null))
+                .containsExactly("SO-1", "SO-2", "SO-3", "SO-4", "SO-5", "SO-6");
     }
 
     @Test
@@ -124,12 +135,41 @@ class SalesOrderPendingQueryTest {
         LocalDate desired = LocalDate.of(2026, 12, 30);
         saveAll(requested("SO-FIRST", same, desired), requested("SO-SECOND", same, desired));
 
-        assertThat(orderNumbers(PendingSalesOrderType.REQUESTED)).containsExactly("SO-FIRST", "SO-SECOND");
+        assertThat(orderNumbers(REQUESTED, null, null)).containsExactly("SO-FIRST", "SO-SECOND");
+    }
+
+    @Test
+    @DisplayName("type을 생략하면 승인 대기를 조회한다")
+    void nullTypeMeansRequested() {
+        saveAll(
+                requested("SO-REQ", seoul(12, 1, 9), LocalDate.of(2026, 12, 30)),
+                approved("SO-OVERDUE", seoul(11, 1, 9), LocalDate.of(2026, 12, 1)));
+
+        assertThat(orderNumbers(null, null, null)).containsExactly("SO-REQ");
     }
 
     @Test
     @DisplayName("장기 대기는 승인 상태이고 도착 희망일이 오늘 이전인 발주만 희망일이 이른 순서로 고른다")
     void overdueApprovedOnly() {
+        saveOverdueMix();
+
+        assertThat(orderNumbers(OVERDUE, null, null)).containsExactly("SO-D1", "SO-D2");
+    }
+
+    @Test
+    @DisplayName("장기 대기 전체 건수는 승인 상태이고 희망일이 오늘 이전인 발주만 센다")
+    void overdueTotalCountsOnlyOverdueApproved() {
+        saveOverdueMix();
+
+        PageResponse<PendingSalesOrder> page = pending(OVERDUE, 0, 1);
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getTotalPages()).isEqualTo(2);
+        assertThat(page.isHasNext()).isTrue();
+    }
+
+    private void saveOverdueMix() {
         Instant at = seoul(11, 1, 9);
         saveAll(
                 approved("SO-TODAY", at, LocalDate.of(2026, 12, 16)),
@@ -137,13 +177,11 @@ class SalesOrderPendingQueryTest {
                 approved("SO-D2", at, LocalDate.of(2026, 12, 15)),
                 approved("SO-D1", at, LocalDate.of(2025, 1, 1)),
                 requested("SO-REQ", at, LocalDate.of(2026, 10, 1)));
-
-        assertThat(orderNumbers(PendingSalesOrderType.OVERDUE)).containsExactly("SO-D1", "SO-D2");
     }
 
     @Test
-    @DisplayName("장기 대기도 5건까지이고 희망일이 같으면 오래 기다린 발주가 앞이다")
-    void overdueLimitAndTieBreak() {
+    @DisplayName("장기 대기는 희망일이 같으면 오래 기다린 발주가 앞이다")
+    void overdueTieBreak() {
         LocalDate desired = LocalDate.of(2026, 12, 1);
         saveAll(
                 approved("SO-6", seoul(11, 6, 9), desired),
@@ -153,7 +191,38 @@ class SalesOrderPendingQueryTest {
                 approved("SO-3", seoul(11, 3, 9), desired),
                 approved("SO-5", seoul(11, 5, 9), desired));
 
-        assertThat(orderNumbers(PendingSalesOrderType.OVERDUE)).containsExactly("SO-1", "SO-2", "SO-3", "SO-4", "SO-5");
+        assertThat(orderNumbers(OVERDUE, null, null))
+                .containsExactly("SO-1", "SO-2", "SO-3", "SO-4", "SO-5", "SO-6");
+    }
+
+    @Test
+    @DisplayName("장기 대기를 페이지로 나눠도 순서대로 빠짐없이 한 번씩 나온다")
+    void overduePagesWithoutGapsOrDuplicates() {
+        LocalDate desired = LocalDate.of(2026, 12, 1);
+        saveAll(
+                approved("SO-5", seoul(11, 5, 9), desired),
+                approved("SO-2", seoul(11, 2, 9), desired),
+                approved("SO-7", seoul(11, 7, 9), desired),
+                approved("SO-1", seoul(11, 1, 9), desired),
+                approved("SO-4", seoul(11, 4, 9), desired),
+                approved("SO-6", seoul(11, 6, 9), desired),
+                approved("SO-3", seoul(11, 3, 9), desired));
+
+        assertThat(orderNumbers(OVERDUE, 0, 3)).containsExactly("SO-1", "SO-2", "SO-3");
+        assertThat(orderNumbers(OVERDUE, 1, 3)).containsExactly("SO-4", "SO-5", "SO-6");
+        assertThat(orderNumbers(OVERDUE, 2, 3)).containsExactly("SO-7");
+    }
+
+    @Test
+    @DisplayName("마지막 페이지 뒤를 요청하면 빈 목록과 전체 건수를 준다")
+    void pageBeyondLastIsEmpty() {
+        LocalDate desired = LocalDate.of(2026, 12, 30);
+        saveAll(requested("SO-1", seoul(12, 1, 9), desired), requested("SO-2", seoul(12, 2, 9), desired));
+
+        PageResponse<PendingSalesOrder> page = pending(REQUESTED, 5, 10);
+
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isEqualTo(2);
     }
 
     @Test
@@ -162,7 +231,7 @@ class SalesOrderPendingQueryTest {
         Instant requestedAt = seoul(12, 1, 9);
         saveAll(requested("SO-2026-0004", requestedAt, LocalDate.of(2026, 12, 20)));
 
-        PendingSalesOrder response = salesOrderQueryService.getPendingOrders(PendingSalesOrderType.REQUESTED).getFirst();
+        PendingSalesOrder response = pending(REQUESTED, null, null).getContent().getFirst();
 
         assertThat(response.id()).isNotNull();
         assertThat(response).usingRecursiveComparison().ignoringFields("id").isEqualTo(new PendingSalesOrder(
@@ -173,6 +242,9 @@ class SalesOrderPendingQueryTest {
     @Test
     @DisplayName("대기 발주가 없으면 빈 목록이다")
     void returnsEmptyList() {
-        assertThat(salesOrderQueryService.getPendingOrders(PendingSalesOrderType.OVERDUE)).isEmpty();
+        PageResponse<PendingSalesOrder> page = pending(OVERDUE, null, null);
+
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isZero();
     }
 }
