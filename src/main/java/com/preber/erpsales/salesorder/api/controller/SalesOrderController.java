@@ -22,7 +22,7 @@ import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.application.SalesOrderCommandService;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
-import com.preber.erpsales.salesorder.application.SalesOrderStockTransitionService;
+import com.preber.erpsales.salesorder.application.SalesOrderStockTransition;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -58,7 +58,7 @@ public class SalesOrderController {
     private final SalesOrderCreateService salesOrderCreateService;
     private final SalesOrderQueryService salesOrderQueryService;
     private final SalesOrderCommandService salesOrderCommandService;
-    private final SalesOrderStockTransitionService salesOrderStockTransitionService;
+    private final SalesOrderStockTransition salesOrderStockTransition;
     private final Clock clock;
 
     @Operation(
@@ -284,7 +284,7 @@ public class SalesOrderController {
             @Valid @RequestBody ApproveSalesOrderRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        return ErpResponse.ok(salesOrderStockTransitionService.approve(salesOrderId, request, SalesUser.from(jwt)));
+        return ErpResponse.ok(salesOrderStockTransition.approve(salesOrderId, request, SalesUser.from(jwt)));
     }
 
     @Operation(
@@ -315,6 +315,6 @@ public class SalesOrderController {
             @Valid @RequestBody ReceiveSalesOrderRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        return ErpResponse.ok(salesOrderStockTransitionService.receive(salesOrderId, request, SalesUser.from(jwt)));
+        return ErpResponse.ok(salesOrderStockTransition.receive(salesOrderId, request, SalesUser.from(jwt)));
     }
 }

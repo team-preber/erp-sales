@@ -1,12 +1,15 @@
 package com.preber.erpsales.salesorder.application;
 
 import com.preber.erpsales.global.security.SalesUser;
+import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.SalesOrderAction;
 import com.preber.erpsales.salesorder.domain.SalesOrderActionPolicy;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderRepository;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
 import com.preber.erpsales.salesorder.exception.SalesException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Objects;
 import org.springframework.security.access.AccessDeniedException;
 
@@ -35,5 +38,14 @@ final class SalesOrderChangeGuard {
             throw new SalesException(SalesErrorCode.VERSION_CONFLICT);
         }
         return order;
+    }
+
+    // 도착일은 한국 날짜 기준 승인일부터 오늘까지
+    static void validateArrivalDate(SalesOrder order, LocalDate arrivalDate, Instant now) {
+        LocalDate approvedDate = BusinessTime.dateOf(order.getApprovedAt());
+        LocalDate today = BusinessTime.dateOf(now);
+        if (arrivalDate.isBefore(approvedDate) || arrivalDate.isAfter(today)) {
+            throw new SalesException(SalesErrorCode.ARRIVAL_DATE_OUT_OF_RANGE);
+        }
     }
 }
