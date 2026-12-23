@@ -29,7 +29,7 @@ repositories {
     }
 }
 
-val erpCommonVersion = "0.2.0"
+val erpCommonVersion = "0.4.0"
 
 val querydslAptVersion = "7.8"
 
