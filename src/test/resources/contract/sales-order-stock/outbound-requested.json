@@ -5,10 +5,8 @@
   "messageType": "COMMAND",
   "aggregateType": "SALES_ORDER",
   "aggregateId": 101,
-  "aggregateVersion": 1,
-  "occurredAt": "2026-12-14T03:00:00Z",
+  "occurredAt": "2026-12-14T12:00:00+09:00",
   "correlationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "causationId": null,
   "payload": {
     "orderNumber": "SO-2026-0001",
     "warehouseId": 1,

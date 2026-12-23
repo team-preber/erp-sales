@@ -2,17 +2,20 @@ package com.preber.erpsales.salesorder.infra.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.preber.erpsales.salesorder.application.SalesOrderStockSagaContext;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -62,25 +65,27 @@ class SalesOrderStockMessagesTest {
     }
 
     @Test
-    @DisplayName("승인 명령은 출고 창고, 승인자, 모든 라인을 담고 메모는 null이다")
+    @DisplayName("승인 명령은 출고 창고, 승인자, 모든 라인을 담고 메모는 null이며, 예시 JSON과 전체가 같다")
     void writesOutboundCommand() {
-        SalesOrder order = SalesOrderFixture.requested();
+        JsonNode example = read("outbound-requested");
+        SalesOrderStockSagaContext context = new SalesOrderStockSagaContext(uuid(example, "eventId"),
+                SalesOrderStockMessages.OUTBOUND_REQUESTED, Instant.parse("2026-12-14T03:00:00Z"),
+                SalesOrderFixture.HQ_MANAGER, null, null);
 
-        StockCommandPayload payload =
-                StockCommandPayload.outbound(order, SalesOrderFixture.HQ_MANAGER.userId());
-
-        assertThat(toJson(payload)).isEqualTo(read("outbound-requested").get("payload"));
+        assertThat(toJson(context.toCommand(savedOrder(SalesOrderStatus.APPROVING), uuid(example, "correlationId"))))
+                .isEqualTo(example);
     }
 
     @Test
-    @DisplayName("도착 확인 명령은 지점 창고, 도착 확인자, 도착 메모, 모든 라인을 담는다")
+    @DisplayName("도착 확인 명령은 지점 창고, 도착 확인자, 도착 메모, 모든 라인을 담고, 예시 JSON과 전체가 같다")
     void writesInboundCommand() {
-        SalesOrder order = SalesOrderFixture.inStatus(SalesOrderStatus.APPROVED);
+        JsonNode example = read("inbound-requested");
+        SalesOrderStockSagaContext context = new SalesOrderStockSagaContext(uuid(example, "eventId"),
+                SalesOrderStockMessages.INBOUND_REQUESTED, Instant.parse("2026-12-15T05:00:00Z"),
+                SalesOrderFixture.BRANCH_MANAGER, SalesOrderFixture.ARRIVAL_DATE, "포장 파손");
 
-        StockCommandPayload payload =
-                StockCommandPayload.inbound(order, SalesOrderFixture.BRANCH_MANAGER.userId(), "포장 파손");
-
-        assertThat(toJson(payload)).isEqualTo(read("inbound-requested").get("payload"));
+        assertThat(toJson(context.toCommand(savedOrder(SalesOrderStatus.RECEIVING), uuid(example, "correlationId"))))
+                .isEqualTo(example);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -113,6 +118,16 @@ class SalesOrderStockMessagesTest {
         assertThat(payload.isStockInsufficient()).isFalse();
         assertThat(payload.errorCode()).isEqualTo("STOCK_WAREHOUSE_INACTIVE");
         assertThat(payload.lines()).isEmpty();
+    }
+
+    private static SalesOrder savedOrder(SalesOrderStatus status) {
+        SalesOrder order = SalesOrderFixture.inStatus(status);
+        ReflectionTestUtils.setField(order, "id", 101L);
+        return order;
+    }
+
+    private static UUID uuid(JsonNode message, String field) {
+        return UUID.fromString(message.get(field).asString());
     }
 
     private static JsonNode toJson(Object payload) {

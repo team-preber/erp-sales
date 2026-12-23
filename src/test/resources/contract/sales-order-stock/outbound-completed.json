@@ -5,8 +5,7 @@
   "messageType": "EVENT",
   "aggregateType": "SALES_ORDER",
   "aggregateId": 101,
-  "aggregateVersion": null,
-  "occurredAt": "2026-12-14T03:00:02Z",
+  "occurredAt": "2026-12-14T12:00:02+09:00",
   "correlationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "causationId": "550e8400-e29b-41d4-a716-446655440000",
   "payload": {

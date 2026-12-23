@@ -1,5 +1,6 @@
 package com.preber.erpsales.salesorder.infra.messaging;
 
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -21,6 +22,9 @@ public final class SalesOrderStockMessages {
     public static final String COMMAND_TOPIC = "erp.inventory.commands";
     public static final String REPLY_TOPIC = "erp.sales.replies";
 
+    // 답장 컨슈머 그룹. Inbox의 소비자 이름으로도 쓴다.
+    public static final String REPLY_CONSUMER = "erp-sales.stock-reply";
+
     public static final String AGGREGATE_TYPE = "SALES_ORDER";
     public static final int EVENT_VERSION = 1;
 
@@ -33,4 +37,11 @@ public final class SalesOrderStockMessages {
     public static final String INBOUND_REQUESTED = "INBOUND_REQUESTED";
     public static final String INBOUND_COMPLETED = "INBOUND_COMPLETED";
     public static final String INBOUND_FAILED = "INBOUND_FAILED";
+
+    private static final Set<String> REPLIES =
+            Set.of(OUTBOUND_COMPLETED, OUTBOUND_FAILED, INBOUND_COMPLETED, INBOUND_FAILED);
+
+    public static boolean isReply(String eventType) {
+        return REPLIES.contains(eventType);
+    }
 }
