@@ -1,0 +1,16 @@
+{
+  "eventId": "e4eaaaf2-d142-4f3b-ae6c-3d5a2c1b0f98",
+  "eventType": "INBOUND_FAILED",
+  "eventVersion": 1,
+  "messageType": "EVENT",
+  "aggregateType": "SALES_ORDER",
+  "aggregateId": 101,
+  "aggregateVersion": null,
+  "occurredAt": "2026-12-15T05:00:02Z",
+  "correlationId": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "causationId": "6fa459ea-ee8a-4ca4-894e-db77e160355e",
+  "payload": {
+    "errorCode": "STOCK_WAREHOUSE_INACTIVE",
+    "message": "비활성 창고의 재고는 변경할 수 없습니다."
+  }
+}
