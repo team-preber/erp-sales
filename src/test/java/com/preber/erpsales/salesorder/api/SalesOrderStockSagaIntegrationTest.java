@@ -142,11 +142,11 @@ class SalesOrderStockSagaIntegrationTest {
     }
 
     @Test
-    @DisplayName("승인하면 APPROVING으로 바로 응답하고 출고 명령을 보내며, 완료 답장이 오면 APPROVED가 된다")
+    @DisplayName("승인하면 202와 APPROVING으로 바로 응답하고 출고 명령을 보내며, 완료 답장이 오면 APPROVED가 된다")
     void approvesWhenStockIsApplied() {
         MvcTestResult result = approve(0L);
 
-        assertThat(result).hasStatusOk();
+        assertThat(result).hasStatus(HttpStatus.ACCEPTED);
         assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo("APPROVING");
         EventEnvelope<StockCommandPayload> command = nextCommand(1);
         assertThat(command.eventType()).isEqualTo(SalesOrderStockMessages.OUTBOUND_REQUESTED);
@@ -185,19 +185,19 @@ class SalesOrderStockSagaIntegrationTest {
         assertThat(sagaRow()).containsEntry("status", "FAILED");
         assertThat((String) sagaRow().get("last_error")).contains("STOCK_INSUFFICIENT", "\"itemId\":215");
 
-        assertThat(approve(2L)).hasStatusOk();
+        assertThat(approve(2L)).hasStatus(HttpStatus.ACCEPTED);
         assertThat(nextCommand(2).eventId()).isNotEqualTo(command.eventId());
     }
 
     @Test
-    @DisplayName("도착 확인하면 RECEIVING, 완료 답장이 오면 도착 정보와 함께 RECEIVED가 된다")
+    @DisplayName("도착 확인하면 202와 RECEIVING, 완료 답장이 오면 도착 정보와 함께 RECEIVED가 된다")
     void receivesWhenStockIsApplied() {
         approveCompletely();
         LocalDate today = BusinessTime.dateOf(Instant.now());
 
         MvcTestResult result = receive(2L, today);
 
-        assertThat(result).hasStatusOk();
+        assertThat(result).hasStatus(HttpStatus.ACCEPTED);
         assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo("RECEIVING");
         EventEnvelope<StockCommandPayload> command = nextCommand(2);
         assertThat(command.eventType()).isEqualTo(SalesOrderStockMessages.INBOUND_REQUESTED);

@@ -37,6 +37,11 @@ public enum SalesOrderStatus {
         return EnumSet.of(REQUESTED, APPROVING, APPROVED, RECEIVING);
     }
 
+    // 메시지로 요청한 재고 반영의 결과를 기다리는 상태
+    public boolean isProcessing() {
+        return this == APPROVING || this == RECEIVING;
+    }
+
     public boolean canTransitTo(SalesOrderStatus target) {
         return allowedTargets().contains(target);
     }

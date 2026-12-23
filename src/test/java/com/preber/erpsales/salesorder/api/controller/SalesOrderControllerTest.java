@@ -763,6 +763,31 @@ class SalesOrderControllerTest {
         }
 
         @Test
+        @DisplayName("승인 결과가 아직 처리 중이면 202")
+        void respondsAcceptedWhileApproving() {
+            given(salesOrderStockTransition.approve(any(), any(), any()))
+                    .willReturn(summary(SalesOrderStatus.APPROVING));
+
+            assertAccepted(post(SalesTestTokens.bearer(10L, "김본사", "HQ_MANAGER", null), "approve", APPROVE_BODY),
+                    "APPROVING");
+        }
+
+        @Test
+        @DisplayName("도착 확인 결과가 아직 처리 중이면 202")
+        void respondsAcceptedWhileReceiving() {
+            given(salesOrderStockTransition.receive(any(), any(), any()))
+                    .willReturn(summary(SalesOrderStatus.RECEIVING));
+
+            assertAccepted(post(branchStaff(), "receive", RECEIVE_BODY), "RECEIVING");
+        }
+
+        private static void assertAccepted(MvcTestResult result, String status) {
+            assertThat(result).hasStatus(HttpStatus.ACCEPTED);
+            assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(202);
+            assertThat(result).bodyJson().extractingPath("$.data.status").isEqualTo(status);
+        }
+
+        @Test
         @DisplayName("재고 반영 실패는 503 INVENTORY_SERVICE_UNAVAILABLE")
         void respondsStockServiceUnavailable() {
             given(salesOrderStockTransition.approve(any(), any(), any()))
