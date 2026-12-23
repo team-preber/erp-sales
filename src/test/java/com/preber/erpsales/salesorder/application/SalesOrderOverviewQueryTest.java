@@ -13,6 +13,7 @@ import com.preber.erpsales.global.security.SalesUser;
 import com.preber.erpsales.global.time.BusinessTime;
 import com.preber.erpsales.salesorder.api.dto.response.SalesOrderOverview;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
+import com.preber.erpsales.salesorder.domain.SalesOrderStatus;
 import com.preber.erpsales.salesorder.domain.Urgency;
 import com.preber.erpsales.salesorder.domain.repository.SalesOrderRepository;
 import jakarta.persistence.EntityManager;
@@ -169,6 +170,23 @@ class SalesOrderOverviewQueryTest {
     void returnsZerosForEmptyBranch() {
         assertThat(salesOrderQueryService.getOverview(99L, HQ_STAFF))
                 .isEqualTo(new SalesOrderOverview(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L));
+    }
+
+    @Test
+    @DisplayName("처리 중인 발주는 처리 전 상태와 함께 세어 집계가 달라지지 않는다")
+    void countsInProgressWithPreviousStatus() {
+        SalesOrderOverview before = salesOrderQueryService.getOverview(null, HQ_STAFF);
+        for (SalesOrder order : salesOrderRepository.findAll()) {
+            if (order.getStatus() == SalesOrderStatus.REQUESTED) {
+                order.startApproval();
+            } else if (order.getStatus() == SalesOrderStatus.APPROVED) {
+                order.startReceiving();
+            }
+        }
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(salesOrderQueryService.getOverview(null, HQ_STAFF)).isEqualTo(before);
     }
 
     @Test

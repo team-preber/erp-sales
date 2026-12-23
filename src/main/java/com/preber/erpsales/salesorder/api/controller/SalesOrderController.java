@@ -66,7 +66,7 @@ public class SalesOrderController {
             description = """
                     - 허용 권한: ALL
                     - 본사 역할은 전체 지점, 지점 역할은 본인 지점 발주만 (branchWarehouseId는 무시)
-                    - 상태 기본값 REQUESTED, APPROVED, RECEIVED
+                    - 상태 기본값은 REJECTED, CANCELED를 뺀 전체
                     - 요청일 기간은 서울 날짜 기준, 기본 최근 90일, 최대 365일
                     - 정렬: requestedAt,desc(기본), desiredArrivalDate,asc, urgency,desc
                     """

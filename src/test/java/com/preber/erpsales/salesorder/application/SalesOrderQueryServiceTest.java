@@ -98,7 +98,7 @@ class SalesOrderQueryServiceTest {
     class Defaults {
 
         @Test
-        @DisplayName("조건이 없으면 상태 REQUESTED, APPROVED, RECEIVED, 오늘까지 최근 90일, 최근 요청 순, 0페이지 10개")
+        @DisplayName("조건이 없으면 반려와 취소를 뺀 상태, 오늘까지 최근 90일, 최근 요청 순, 0페이지 10개")
         void appliesDefaults() {
             givenRows(List.of());
 
@@ -106,7 +106,8 @@ class SalesOrderQueryServiceTest {
 
             SalesOrderSearchCondition condition = searchedCondition();
             assertThat(condition.statuses()).containsExactlyInAnyOrder(
-                    SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED);
+                    SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVING, SalesOrderStatus.APPROVED,
+                    SalesOrderStatus.RECEIVING, SalesOrderStatus.RECEIVED);
             assertThat(condition.requestedFrom()).isEqualTo(BusinessTime.startOf(TODAY.minusDays(89)));
             assertThat(condition.requestedTo()).isEqualTo(BusinessTime.startOf(TODAY.plusDays(1)));
             assertThat(condition.overdueAsOf()).isNull();

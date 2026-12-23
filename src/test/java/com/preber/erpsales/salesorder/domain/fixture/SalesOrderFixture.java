@@ -57,9 +57,14 @@ public final class SalesOrderFixture {
         switch (status) {
             case REQUESTED -> {
             }
+            case APPROVING -> salesOrder.startApproval();
             case APPROVED -> salesOrder.approve(HQ_MANAGER, APPROVED_AT);
             case REJECTED -> salesOrder.reject(HQ_MANAGER, "OUT_OF_STOCK", null, APPROVED_AT);
             case CANCELED -> salesOrder.cancel(BRANCH_STAFF, "CHANGED_PLAN", null, APPROVED_AT);
+            case RECEIVING -> {
+                salesOrder.approve(HQ_MANAGER, APPROVED_AT);
+                salesOrder.startReceiving();
+            }
             case RECEIVED -> {
                 salesOrder.approve(HQ_MANAGER, APPROVED_AT);
                 salesOrder.receive(BRANCH_MANAGER, ARRIVAL_DATE, null, RECEIVED_AT);

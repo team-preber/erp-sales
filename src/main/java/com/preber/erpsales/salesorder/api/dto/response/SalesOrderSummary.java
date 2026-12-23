@@ -90,7 +90,7 @@ public record SalesOrderSummary(
                 SalesOrderActionPolicy.availableActions(row.policyTarget(), user));
     }
 
-    // 도착 대기 중(REQUESTED, APPROVED)인데 도착 희망일이 지났으면 지난 일수
+    // 아직 도착 전(SalesOrderStatus.isAwaitingArrival)인데 도착 희망일이 지났으면 지난 일수
     private static long overdueDays(SalesOrderStatus status, LocalDate desiredArrivalDate, LocalDate today) {
         if (!status.isAwaitingArrival() || !desiredArrivalDate.isBefore(today)) {
             return 0;

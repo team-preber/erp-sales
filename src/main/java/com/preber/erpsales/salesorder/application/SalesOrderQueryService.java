@@ -50,7 +50,7 @@ public class SalesOrderQueryService {
     static final int MAX_PERIOD_DAYS = 365;
     static final int RECENT_DAYS = 30;
     private static final Set<SalesOrderStatus> DEFAULT_STATUSES =
-            EnumSet.of(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED);
+            EnumSet.complementOf(EnumSet.of(SalesOrderStatus.REJECTED, SalesOrderStatus.CANCELED));
 
     private final SalesOrderRepository salesOrderRepository;
     private final Clock clock;
