@@ -28,6 +28,7 @@ import com.preber.erpsales.salesorder.domain.CancelReason;
 import com.preber.erpsales.salesorder.domain.RejectReason;
 import org.springframework.security.access.AccessDeniedException;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
+import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.request.PendingSalesOrderType;
 import com.preber.erpsales.salesorder.api.dto.request.SalesOrderSearchRequest;
 import com.preber.erpsales.salesorder.api.dto.response.PendingSalesOrder;
@@ -494,33 +495,43 @@ class SalesOrderControllerTest {
             return SalesTestTokens.bearer(11L, "정본사", "HQ_STAFF", null);
         }
 
+        private static PageResponse<PendingSalesOrder> page(List<PendingSalesOrder> content) {
+            return PageResponse.from(new PageImpl<>(content, PageRequest.of(0, 10), content.size()));
+        }
+
         @Test
-        @DisplayName("type을 생략하면 승인 대기를 조회하고 요청 시각은 서울 시간으로 내려간다")
-        void defaultsToRequested() {
-            given(salesOrderQueryService.getPendingOrders(PendingSalesOrderType.REQUESTED)).willReturn(List.of(ORDER));
+        @DisplayName("type, page, size를 생략하면 승인 대기 첫 페이지를 조회하고 요청 시각은 서울 시간으로 내려간다")
+        void defaultsToRequestedFirstPage() {
+            given(salesOrderQueryService.getPendingOrders(new PendingSalesOrderSearchRequest(null, null, null)))
+                    .willReturn(page(List.of(ORDER)));
 
             MvcTestResult result = get(hqStaff(), "");
 
             assertThat(result).hasStatusOk();
-            assertThat(result).bodyJson().extractingPath("$.data[0].id").isEqualTo(4);
-            assertThat(result).bodyJson().extractingPath("$.data[0].orderNumber").isEqualTo("SO-2026-0004");
-            assertThat(result).bodyJson().extractingPath("$.data[0].branchName").isEqualTo("서울 강남지점");
-            assertThat(result).bodyJson().extractingPath("$.data[0].status").isEqualTo("REQUESTED");
-            assertThat(result).bodyJson().extractingPath("$.data[0].requestedAt").isEqualTo("2026-12-01T09:00:00+09:00");
-            assertThat(result).bodyJson().extractingPath("$.data[0].desiredArrivalDate").isEqualTo("2026-12-20");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].id").isEqualTo(4);
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].orderNumber").isEqualTo("SO-2026-0004");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].branchName").isEqualTo("서울 강남지점");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].status").isEqualTo("REQUESTED");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].requestedAt")
+                    .isEqualTo("2026-12-01T09:00:00+09:00");
+            assertThat(result).bodyJson().extractingPath("$.data.content[0].desiredArrivalDate").isEqualTo("2026-12-20");
+            assertThat(result).bodyJson().extractingPath("$.data.page").isEqualTo(0);
+            assertThat(result).bodyJson().extractingPath("$.data.size").isEqualTo(10);
+            assertThat(result).bodyJson().extractingPath("$.data.totalElements").isEqualTo(1);
             then(salesOrderQueryService).should(never()).getDetail(any(), any());
         }
 
         @Test
-        @DisplayName("type=OVERDUE면 장기 대기를 조회한다")
+        @DisplayName("type=OVERDUE와 page, size를 그대로 넘긴다")
         void overdue() {
-            given(salesOrderQueryService.getPendingOrders(any())).willReturn(List.of());
+            given(salesOrderQueryService.getPendingOrders(any())).willReturn(page(List.of()));
 
-            MvcTestResult result = get(hqStaff(), "?type=OVERDUE");
+            MvcTestResult result = get(hqStaff(), "?type=OVERDUE&page=1&size=5");
 
             assertThat(result).hasStatusOk();
-            assertThat(result).bodyJson().extractingPath("$.data").asArray().isEmpty();
-            then(salesOrderQueryService).should().getPendingOrders(PendingSalesOrderType.OVERDUE);
+            assertThat(result).bodyJson().extractingPath("$.data.content").asArray().isEmpty();
+            then(salesOrderQueryService).should()
+                    .getPendingOrders(new PendingSalesOrderSearchRequest(PendingSalesOrderType.OVERDUE, 1, 5));
         }
 
         @Test
@@ -531,10 +542,18 @@ class SalesOrderControllerTest {
         }
 
         @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"?page=-1", "?size=0", "?size=51"})
+        @DisplayName("페이지 번호나 크기가 범위를 벗어나면 400 INVALID_INPUT_VALUE")
+        void rejectsInvalidPaging(String query) {
+            assertErrorCode(get(hqStaff(), query), HttpStatus.BAD_REQUEST, "INVALID_INPUT_VALUE");
+            then(salesOrderQueryService).shouldHaveNoInteractions();
+        }
+
+        @ParameterizedTest(name = "{0}")
         @ValueSource(strings = {"ADMIN", "HQ_MANAGER", "HQ_STAFF"})
         @DisplayName("본사 역할은 조회할 수 있다")
         void allowsHqRoles(String role) {
-            given(salesOrderQueryService.getPendingOrders(any())).willReturn(List.of());
+            given(salesOrderQueryService.getPendingOrders(any())).willReturn(page(List.of()));
 
             assertThat(get(SalesTestTokens.bearer(10L, "사용자", role, null), "")).hasStatusOk();
         }
