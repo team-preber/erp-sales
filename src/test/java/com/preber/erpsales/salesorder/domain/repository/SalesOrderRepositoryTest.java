@@ -5,6 +5,7 @@ import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.AR
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.BRANCH_MANAGER;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.HQ_MANAGER;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.RECEIVED_AT;
+import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.inStatus;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.line;
 import static com.preber.erpsales.salesorder.domain.fixture.SalesOrderFixture.requested;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,6 +25,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -87,6 +90,16 @@ class SalesOrderRepositoryTest {
         assertThat(found).isPresent();
         assertThat(found.get().getBranchWarehouseName()).isEqualTo("강남지점");
         assertThat(notFound).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(SalesOrderStatus.class)
+    @DisplayName("모든 상태의 발주를 저장하고 다시 읽을 수 있다 (DB CHECK 제약과 enum 일치)")
+    void savesEveryStatus(SalesOrderStatus status) {
+        Long id = salesOrderRepository.save(inStatus(status)).getId();
+        flushAndClear();
+
+        assertThat(salesOrderRepository.findById(id).orElseThrow().getStatus()).isEqualTo(status);
     }
 
     @Test

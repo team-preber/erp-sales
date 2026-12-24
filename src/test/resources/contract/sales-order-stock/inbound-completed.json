@@ -1,0 +1,31 @@
+{
+  "eventId": "c56a4180-65aa-42ec-a945-5fd21dec0538",
+  "eventType": "InboundCompleted",
+  "eventVersion": 1,
+  "messageType": "EVENT",
+  "aggregateType": "SalesOrder",
+  "aggregateId": 101,
+  "occurredAt": "2026-12-15T14:00:02+09:00",
+  "correlationId": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "causationId": "6fa459ea-ee8a-4ca4-894e-db77e160355e",
+  "payload": {
+    "warehouseId": 2,
+    "appliedAt": "2026-12-15T05:00:01Z",
+    "movements": [
+      {
+        "lineNumber": 1,
+        "itemId": 100,
+        "deltaQuantity": 3,
+        "previousQuantity": 0,
+        "newQuantity": 3
+      },
+      {
+        "lineNumber": 2,
+        "itemId": 101,
+        "deltaQuantity": 3,
+        "previousQuantity": 4,
+        "newQuantity": 7
+      }
+    ]
+  }
+}

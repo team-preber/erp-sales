@@ -29,7 +29,7 @@ repositories {
     }
 }
 
-val erpCommonVersion = "0.4.0"
+val erpCommonVersion = "0.5.0"
 
 val querydslAptVersion = "7.8"
 
@@ -39,6 +39,9 @@ dependencies {
     implementation("com.preber:erp-common-web:$erpCommonVersion")
     implementation("com.preber:erp-common-security:$erpCommonVersion")
     implementation("com.preber:erp-common-querydsl:$erpCommonVersion")
+    implementation("com.preber:erp-common-outbox:$erpCommonVersion")
+    implementation("com.preber:erp-common-inbox:$erpCommonVersion")
+    implementation("com.preber:erp-common-saga:$erpCommonVersion")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.2.1")
 
     implementation("org.springframework.boot:spring-boot-starter-actuator")

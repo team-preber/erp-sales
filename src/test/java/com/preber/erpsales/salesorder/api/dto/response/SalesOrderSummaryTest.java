@@ -63,11 +63,12 @@ class SalesOrderSummaryTest {
         assertThat(summary.overdueDays()).isEqualTo(1L);
     }
 
-    @Test
-    @DisplayName("승인된 발주도 도착 희망일이 지나면 지연이다")
-    void overdueWhenApproved() {
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SalesOrderStatus.class, names = {"APPROVING", "APPROVED", "RECEIVING"})
+    @DisplayName("승인된 발주와 처리 중인 발주도 도착 희망일이 지나면 지연이다")
+    void overdueUntilReceived(SalesOrderStatus status) {
         SalesOrderSummary summary = SalesOrderSummary.from(
-                inStatus(SalesOrderStatus.APPROVED), REQUESTER, DESIRED.plusDays(5));
+                inStatus(status), REQUESTER, DESIRED.plusDays(5));
 
         assertThat(summary.overdue()).isTrue();
         assertThat(summary.overdueDays()).isEqualTo(5L);

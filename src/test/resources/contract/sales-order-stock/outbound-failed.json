@@ -1,0 +1,23 @@
+{
+  "eventId": "2f1c8a34-6d5e-4b7a-9c08-1e2f3a4b5c6d",
+  "eventType": "OutboundFailed",
+  "eventVersion": 1,
+  "messageType": "EVENT",
+  "aggregateType": "SalesOrder",
+  "aggregateId": 101,
+  "occurredAt": "2026-12-14T12:00:02+09:00",
+  "correlationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "causationId": "550e8400-e29b-41d4-a716-446655440000",
+  "payload": {
+    "errorCode": "STOCK_INSUFFICIENT",
+    "message": "가용 재고가 부족합니다. 현재 재고를 다시 조회해 주세요.",
+    "lines": [
+      {
+        "lineNumber": 2,
+        "itemId": 101,
+        "requestedQuantity": 3,
+        "availableQuantity": 1
+      }
+    ]
+  }
+}

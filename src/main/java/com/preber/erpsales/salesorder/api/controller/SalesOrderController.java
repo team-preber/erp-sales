@@ -22,7 +22,7 @@ import com.preber.erpsales.salesorder.api.dto.response.SalesOrderSummary;
 import com.preber.erpsales.salesorder.application.SalesOrderCommandService;
 import com.preber.erpsales.salesorder.application.SalesOrderCreateService;
 import com.preber.erpsales.salesorder.application.SalesOrderQueryService;
-import com.preber.erpsales.salesorder.application.SalesOrderStockTransitionService;
+import com.preber.erpsales.salesorder.application.SalesOrderStockTransition;
 import com.preber.erpsales.salesorder.domain.SalesOrder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -58,7 +58,7 @@ public class SalesOrderController {
     private final SalesOrderCreateService salesOrderCreateService;
     private final SalesOrderQueryService salesOrderQueryService;
     private final SalesOrderCommandService salesOrderCommandService;
-    private final SalesOrderStockTransitionService salesOrderStockTransitionService;
+    private final SalesOrderStockTransition salesOrderStockTransition;
     private final Clock clock;
 
     @Operation(
@@ -66,7 +66,7 @@ public class SalesOrderController {
             description = """
                     - 허용 권한: ALL
                     - 본사 역할은 전체 지점, 지점 역할은 본인 지점 발주만 (branchWarehouseId는 무시)
-                    - 상태 기본값 REQUESTED, APPROVED, RECEIVED
+                    - 상태 기본값은 REJECTED, CANCELED를 뺀 전체
                     - 요청일 기간은 서울 날짜 기준, 기본 최근 90일, 최대 365일
                     - 정렬: requestedAt,desc(기본), desiredArrivalDate,asc, urgency,desc
                     """
@@ -261,10 +261,13 @@ public class SalesOrderController {
                     - 허용 권한: ADMIN, HQ_MANAGER
                     - REQUESTED 상태에서만. 출고 창고 재고를 발주 수량만큼 차감(Inventory)한 뒤 APPROVED로 바꾼다
                     - version은 조회한 발주의 version
+                    - 메시지 방식(erp.sales.stock-saga.enabled=true)이면 202와 APPROVING으로 바로 응답한다. 결과가 오면 APPROVED,
+                      재고 부족 등으로 거절되면 REQUESTED로 바뀐다 (이때 INSUFFICIENT_STOCK, 503은 응답하지 않음)
                     - 재고는 반영됐는데 상태 변경이 실패했으면 같은 요청을 다시 보내면 된다(Inventory는 발주 ID로 한 번만 반영)
                     """
     )
     @ApiResponse(responseCode = "200", description = "승인 성공 (발주 요약)")
+    @ApiResponse(responseCode = "202", description = "메시지 방식: 승인 접수 (APPROVING 상태의 발주 요약)")
     @ApiResponse(responseCode = "400", description = "INVALID_INPUT_VALUE: version 누락")
     @ApiResponse(responseCode = "403", description = "ACCESS_DENIED: ADMIN, HQ_MANAGER 아님")
     @ApiResponse(responseCode = "404", description = "SALES_ORDER_NOT_FOUND: 없는 발주")
@@ -284,7 +287,7 @@ public class SalesOrderController {
             @Valid @RequestBody ApproveSalesOrderRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        return ErpResponse.ok(salesOrderStockTransitionService.approve(salesOrderId, request, SalesUser.from(jwt)));
+        return stockResponse(salesOrderStockTransition.approve(salesOrderId, request, SalesUser.from(jwt)));
     }
 
     @Operation(
@@ -292,11 +295,14 @@ public class SalesOrderController {
             description = """
                     - 허용 권한: BRANCH_MANAGER, BRANCH_STAFF (본인 지점 발주)
                     - APPROVED 상태에서만. 지점 창고 재고를 발주 수량만큼 늘린(Inventory) 뒤 RECEIVED로 바꾼다
+                    - 메시지 방식(erp.sales.stock-saga.enabled=true)이면 202와 RECEIVING으로 바로 응답한다. 결과가 오면 RECEIVED,
+                      거절되면 APPROVED로 바뀐다 (이때 503은 응답하지 않음)
                     - 도착일은 한국 날짜 기준 승인일부터 오늘까지
                     - 다른 지점 발주는 없는 발주와 같은 404
                     """
     )
     @ApiResponse(responseCode = "200", description = "도착 확인 성공 (발주 요약)")
+    @ApiResponse(responseCode = "202", description = "메시지 방식: 도착 확인 접수 (RECEIVING 상태의 발주 요약)")
     @ApiResponse(
             responseCode = "400",
             description = "INVALID_INPUT_VALUE: 형식 오류, INVALID_ARRIVAL_DATE: 도착일이 승인일 전이거나 미래"
@@ -315,6 +321,11 @@ public class SalesOrderController {
             @Valid @RequestBody ReceiveSalesOrderRequest request,
             @AuthenticationPrincipal Jwt jwt
     ) {
-        return ErpResponse.ok(salesOrderStockTransitionService.receive(salesOrderId, request, SalesUser.from(jwt)));
+        return stockResponse(salesOrderStockTransition.receive(salesOrderId, request, SalesUser.from(jwt)));
+    }
+
+    // 메시지 방식은 재고 반영 결과를 기다리지 않으므로 202, API 호출 방식은 전이까지 끝났으므로 200
+    private static ErpResponse<SalesOrderSummary> stockResponse(SalesOrderSummary summary) {
+        return summary.status().isProcessing() ? ErpResponse.accepted(summary) : ErpResponse.ok(summary);
     }
 }

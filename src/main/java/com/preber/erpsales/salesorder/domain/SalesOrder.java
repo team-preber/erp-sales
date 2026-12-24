@@ -29,7 +29,8 @@ import lombok.NoArgsConstructor;
 
 /**
  * 지점 발주 (SO)
- * 상태 전이 규칙은 SalesOrderStatus가 가지고, 상태가 바뀔 때마다 이력을 1건 남긴다.
+ * 상태 전이 규칙은 SalesOrderStatus가 가지고, 사용자의 동작(승인, 반려, 취소, 도착 확인)이 끝나면 이력을 1건 남긴다.
+ * 재고 반영 결과를 기다리는 처리 중 상태로 바뀌거나 실패해 되돌아올 때는 이력을 남기지 않는다. 진행 과정은 Saga가 기록한다.
  * 입력 형식 검증(품목 수, 수량, 도착 희망일 범위, 사유 코드, 도착 일자 범위)은 요청 DTO와 서비스가 맡고,
  * 엔티티는 상태 전이 규칙만 검증한다.
  */
@@ -154,7 +155,27 @@ public class SalesOrder extends BaseTimeEntity {
         recordHistory(SalesOrderAction.REQUEST, null, null, null, requester, requestedAt);
     }
 
-    // 승인 = 출고. 출고 창고 재고 차감은 서비스가 Inventory 내부 API로 처리
+    // 승인 처리 시작. 출고 재고 반영 결과가 오면 approve 또는 failApproval로 끝낸다.
+    public void startApproval() {
+        transitTo(SalesOrderStatus.APPROVING);
+    }
+
+    // 출고 재고를 반영하지 못해 승인 전으로 되돌림
+    public void failApproval() {
+        revertTo(SalesOrderStatus.APPROVING);
+    }
+
+    // 도착 처리 시작. 입고 재고 반영 결과가 오면 receive 또는 failReceiving으로 끝낸다.
+    public void startReceiving() {
+        transitTo(SalesOrderStatus.RECEIVING);
+    }
+
+    // 입고 재고를 반영하지 못해 도착 확인 전으로 되돌림
+    public void failReceiving() {
+        revertTo(SalesOrderStatus.RECEIVING);
+    }
+
+    // 승인 = 출고. 출고 창고 재고 차감은 서비스가 Inventory에 요청해 처리
     public void approve(Actor approver, Instant approvedAt) {
         SalesOrderStatus previous = transitTo(SalesOrderStatus.APPROVED);
         this.approvedByUserId = approver.userId();
@@ -194,14 +215,22 @@ public class SalesOrder extends BaseTimeEntity {
         return Collections.unmodifiableList(histories);
     }
 
-    // 허용되지 않는 전이는 INVALID_STATUS. 바뀌기 전 상태를 돌려줘 이력에 남긴다.
+    // 허용되지 않는 전이는 INVALID_STATUS. 이력에 남길 이전 상태를 돌려준다.
+    // 처리 중 상태는 이력에 없으므로, 앞 이력과 이어지도록 재고 반영을 요청하기 전 상태를 돌려준다.
     private SalesOrderStatus transitTo(SalesOrderStatus target) {
         if (!status.canTransitTo(target)) {
             throw new SalesException(SalesErrorCode.INVALID_STATUS);
         }
-        SalesOrderStatus previous = this.status;
+        SalesOrderStatus previous = this.status.beforeStockRequest();
         this.status = target;
         return previous;
+    }
+
+    private void revertTo(SalesOrderStatus inProgress) {
+        if (status != inProgress) {
+            throw new SalesException(SalesErrorCode.INVALID_STATUS);
+        }
+        this.status = inProgress.beforeStockRequest();
     }
 
     private void addLines(List<SalesOrderLineDraft> drafts) {

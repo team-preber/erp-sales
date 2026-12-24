@@ -196,12 +196,134 @@ class SalesOrderTest {
     }
 
     @Nested
+    @DisplayName("재고 반영 결과를 기다리는 처리 중 상태")
+    class InProgress {
+
+        @Test
+        @DisplayName("승인 처리를 시작하면 APPROVING, 승인 정보와 이력은 아직 남지 않는다")
+        void startsApproval() {
+            SalesOrder salesOrder = requested();
+
+            salesOrder.startApproval();
+
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.APPROVING);
+            assertThat(salesOrder.getApprovedByUserId()).isNull();
+            assertThat(salesOrder.getApprovedAt()).isNull();
+            assertThat(salesOrder.getHistories()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("출고가 끝나면 APPROVED, 이력의 이전 상태는 REQUESTED로 앞 이력과 이어진다")
+        void completesApproval() {
+            SalesOrder salesOrder = inStatus(SalesOrderStatus.APPROVING);
+
+            salesOrder.approve(HQ_MANAGER, APPROVED_AT);
+
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.APPROVED);
+            assertThat(salesOrder.getApprovedByUserId()).isEqualTo(HQ_MANAGER.userId());
+            assertThat(salesOrder.getHistories()).hasSize(2);
+            assertHistory(lastHistory(salesOrder), SalesOrderAction.APPROVE,
+                    SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVED, HQ_MANAGER, APPROVED_AT);
+        }
+
+        @Test
+        @DisplayName("출고에 실패하면 REQUESTED로 돌아가고 다시 승인, 반려, 취소할 수 있다")
+        void failsApproval() {
+            SalesOrder salesOrder = inStatus(SalesOrderStatus.APPROVING);
+
+            salesOrder.failApproval();
+
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.REQUESTED);
+            assertThat(salesOrder.getHistories()).hasSize(1);
+            salesOrder.cancel(BRANCH_STAFF, "CHANGED_PLAN", null, ACTED_AT);
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.CANCELED);
+        }
+
+        @Test
+        @DisplayName("도착 처리를 시작하면 RECEIVING, 도착 정보와 이력은 아직 남지 않는다")
+        void startsReceiving() {
+            SalesOrder salesOrder = inStatus(SalesOrderStatus.APPROVED);
+
+            salesOrder.startReceiving();
+
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.RECEIVING);
+            assertThat(salesOrder.getArrivalDate()).isNull();
+            assertThat(salesOrder.getReceivedAt()).isNull();
+            assertThat(salesOrder.getHistories()).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("입고가 끝나면 RECEIVED, 이력의 이전 상태는 APPROVED로 앞 이력과 이어진다")
+        void completesReceiving() {
+            SalesOrder salesOrder = inStatus(SalesOrderStatus.RECEIVING);
+
+            salesOrder.receive(BRANCH_MANAGER, ARRIVAL_DATE, null, RECEIVED_AT);
+
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.RECEIVED);
+            assertHistory(lastHistory(salesOrder), SalesOrderAction.RECEIVE,
+                    SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVED, BRANCH_MANAGER, RECEIVED_AT);
+        }
+
+        @Test
+        @DisplayName("입고에 실패하면 승인 정보를 유지한 채 APPROVED로 돌아간다")
+        void failsReceiving() {
+            SalesOrder salesOrder = inStatus(SalesOrderStatus.RECEIVING);
+
+            salesOrder.failReceiving();
+
+            assertThat(salesOrder.getStatus()).isEqualTo(SalesOrderStatus.APPROVED);
+            assertThat(salesOrder.getApprovedAt()).isEqualTo(APPROVED_AT);
+            assertThat(salesOrder.getHistories()).hasSize(2);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = SalesOrderStatus.class, names = "REQUESTED", mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("REQUESTED가 아니면 승인 처리를 시작할 수 없다")
+        void rejectsStartApproval(SalesOrderStatus status) {
+            SalesOrder salesOrder = inStatus(status);
+
+            assertErrorCode(catchThrowable(salesOrder::startApproval), SalesErrorCode.INVALID_STATUS);
+            assertThat(salesOrder.getStatus()).isEqualTo(status);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = SalesOrderStatus.class, names = "APPROVED", mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("APPROVED가 아니면 도착 처리를 시작할 수 없다")
+        void rejectsStartReceiving(SalesOrderStatus status) {
+            SalesOrder salesOrder = inStatus(status);
+
+            assertErrorCode(catchThrowable(salesOrder::startReceiving), SalesErrorCode.INVALID_STATUS);
+            assertThat(salesOrder.getStatus()).isEqualTo(status);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = SalesOrderStatus.class, names = "APPROVING", mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("APPROVING이 아니면 승인 실패로 되돌릴 수 없다")
+        void rejectsFailApproval(SalesOrderStatus status) {
+            SalesOrder salesOrder = inStatus(status);
+
+            assertErrorCode(catchThrowable(salesOrder::failApproval), SalesErrorCode.INVALID_STATUS);
+            assertThat(salesOrder.getStatus()).isEqualTo(status);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = SalesOrderStatus.class, names = "RECEIVING", mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("RECEIVING이 아니면 도착 실패로 되돌릴 수 없다")
+        void rejectsFailReceiving(SalesOrderStatus status) {
+            SalesOrder salesOrder = inStatus(status);
+
+            assertErrorCode(catchThrowable(salesOrder::failReceiving), SalesErrorCode.INVALID_STATUS);
+            assertThat(salesOrder.getStatus()).isEqualTo(status);
+        }
+    }
+
+    @Nested
     @DisplayName("허용되지 않는 상태 전이")
     class InvalidTransition {
 
         @ParameterizedTest(name = "{0} 발주는 승인할 수 없다")
-        @EnumSource(value = SalesOrderStatus.class, names = "REQUESTED", mode = EnumSource.Mode.EXCLUDE)
-        @DisplayName("REQUESTED가 아닌 발주를 승인하면 INVALID_STATUS")
+        @EnumSource(value = SalesOrderStatus.class, names = {"REQUESTED", "APPROVING"}, mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("REQUESTED, APPROVING이 아닌 발주를 승인하면 INVALID_STATUS")
         void rejectsApprove(SalesOrderStatus status) {
             SalesOrder salesOrder = inStatus(status);
             int historyCount = salesOrder.getHistories().size();
@@ -238,8 +360,8 @@ class SalesOrderTest {
         }
 
         @ParameterizedTest(name = "{0} 발주는 도착 확인할 수 없다")
-        @EnumSource(value = SalesOrderStatus.class, names = "APPROVED", mode = EnumSource.Mode.EXCLUDE)
-        @DisplayName("APPROVED가 아닌 발주를 도착 확인하면 INVALID_STATUS")
+        @EnumSource(value = SalesOrderStatus.class, names = {"APPROVED", "RECEIVING"}, mode = EnumSource.Mode.EXCLUDE)
+        @DisplayName("APPROVED, RECEIVING이 아닌 발주를 도착 확인하면 INVALID_STATUS")
         void rejectsReceive(SalesOrderStatus status) {
             SalesOrder salesOrder = inStatus(status);
 
