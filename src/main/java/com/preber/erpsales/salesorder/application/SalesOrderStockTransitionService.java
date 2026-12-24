@@ -16,11 +16,11 @@ import com.preber.erpsales.salesorder.infra.inventory.SalesOrderStockRequest;
 import com.preber.erpsales.salesorder.infra.inventory.SalesOrderStockWriter;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,7 +41,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 단, 그사이 다른 사용자가 발주를 반려하거나 취소하면 반영된 재고는 수동 조정이 필요하다.
  */
 @Service
-public class SalesOrderStockTransitionService {
+@ConditionalOnProperty(name = "erp.sales.stock-saga.enabled", havingValue = "false", matchIfMissing = true)
+public class SalesOrderStockTransitionService implements SalesOrderStockTransition {
 
     private final SalesOrderRepository salesOrderRepository;
     private final SalesOrderStockWriter salesOrderStockWriter;
@@ -61,6 +62,7 @@ public class SalesOrderStockTransitionService {
         this.writeTransaction = new TransactionTemplate(transactionManager);
     }
 
+    @Override
     public SalesOrderSummary approve(Long salesOrderId, ApproveSalesOrderRequest request, SalesUser user) {
         Instant now = clock.instant();
         Snapshot snapshot = check(salesOrderId, request.version(), SalesOrderAction.APPROVE, user, order -> {
@@ -70,10 +72,11 @@ public class SalesOrderStockTransitionService {
                 order -> order.approve(user.toActor(), now));
     }
 
+    @Override
     public SalesOrderSummary receive(Long salesOrderId, ReceiveSalesOrderRequest request, SalesUser user) {
         Instant now = clock.instant();
         Snapshot snapshot = check(salesOrderId, request.version(), SalesOrderAction.RECEIVE, user,
-                order -> validateArrivalDate(order, request.arrivalDate(), now));
+                order -> SalesOrderChangeGuard.validateArrivalDate(order, request.arrivalDate(), now));
         salesOrderStockWriter.receive(snapshot.stockRequest(snapshot.branchWarehouseId(), user, request.arrivalMemo()));
         return transit(salesOrderId, snapshot.version(), user, now,
                 order -> order.receive(user.toActor(), request.arrivalDate(), request.arrivalMemo(), now));
@@ -104,15 +107,6 @@ public class SalesOrderStockTransitionService {
             transition.accept(order);
             return SalesOrderSummary.from(order, user, BusinessTime.dateOf(now));
         });
-    }
-
-    // 도착일은 한국 날짜 기준 승인일부터 오늘까지
-    private static void validateArrivalDate(SalesOrder order, LocalDate arrivalDate, Instant now) {
-        LocalDate approvedDate = BusinessTime.dateOf(order.getApprovedAt());
-        LocalDate today = BusinessTime.dateOf(now);
-        if (arrivalDate.isBefore(approvedDate) || arrivalDate.isAfter(today)) {
-            throw new SalesException(SalesErrorCode.ARRIVAL_DATE_OUT_OF_RANGE);
-        }
     }
 
     private record Snapshot(

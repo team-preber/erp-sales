@@ -80,8 +80,9 @@ public class SalesOrderRepositoryImpl implements SalesOrderRepositoryCustom {
      */
     @Override
     public SalesOrderOverviewCounts overview(Long branchWarehouseId, LocalDate today, Instant recentFrom, Instant now) {
-        BooleanExpression requested = salesOrder.status.eq(SalesOrderStatus.REQUESTED);
-        BooleanExpression approved = salesOrder.status.eq(SalesOrderStatus.APPROVED);
+        // 처리 중인 발주는 아직 끝나지 않았으므로 처리 전 상태와 함께 센다.
+        BooleanExpression requested = salesOrder.status.in(SalesOrderStatus.REQUESTED, SalesOrderStatus.APPROVING);
+        BooleanExpression approved = salesOrder.status.in(SalesOrderStatus.APPROVED, SalesOrderStatus.RECEIVING);
         BooleanExpression overdue = overdueAsOf(today);
         BooleanExpression receivedRecently = salesOrder.status.eq(SalesOrderStatus.RECEIVED)
                 .and(salesOrder.receivedAt.between(recentFrom, now));

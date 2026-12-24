@@ -31,7 +31,7 @@ class SalesOrderActionPolicyTest {
         return value == null || value.isBlank() ? null : Long.valueOf(value);
     }
 
-    @ParameterizedTest(name = "{0} 발주, {1}(사용자 {2}, 창고 {3}) → [{4}]")
+    @ParameterizedTest(name = "{0} 발주, {1}(사용자 {2}, 창고 {3}) -> [{4}]")
     @CsvSource(delimiter = '|', value = {
             // REQUESTED
             "REQUESTED | ADMIN          | 1  |   | APPROVE REJECT CANCEL",
@@ -42,6 +42,11 @@ class SalesOrderActionPolicyTest {
             "REQUESTED | BRANCH_STAFF   | 20 | 2 | CANCEL",
             "REQUESTED | BRANCH_STAFF   | 22 | 2 | ",
             "REQUESTED | BRANCH_STAFF   | 20 | 3 | ",
+            // APPROVING: 재고 반영 결과를 기다리는 동안 아무 동작도 할 수 없다
+            "APPROVING | ADMIN          | 1  |   | ",
+            "APPROVING | HQ_MANAGER     | 10 |   | ",
+            "APPROVING | BRANCH_MANAGER | 21 | 2 | ",
+            "APPROVING | BRANCH_STAFF   | 20 | 2 | ",
             // APPROVED
             "APPROVED  | ADMIN          | 1  |   | ",
             "APPROVED  | HQ_MANAGER     | 10 |   | ",
@@ -50,6 +55,10 @@ class SalesOrderActionPolicyTest {
             "APPROVED  | BRANCH_MANAGER | 31 | 3 | ",
             "APPROVED  | BRANCH_STAFF   | 22 | 2 | RECEIVE",
             "APPROVED  | BRANCH_STAFF   | 20 | 3 | ",
+            // RECEIVING
+            "RECEIVING | HQ_MANAGER     | 10 |   | ",
+            "RECEIVING | BRANCH_MANAGER | 21 | 2 | ",
+            "RECEIVING | BRANCH_STAFF   | 22 | 2 | ",
             // 종료 상태
             "REJECTED  | ADMIN          | 1  |   | ",
             "REJECTED  | BRANCH_MANAGER | 21 | 2 | ",
@@ -86,7 +95,7 @@ class SalesOrderActionPolicyTest {
                 .isEqualTo(SalesOrderActionPolicy.availableActions(order, user));
     }
 
-    @ParameterizedTest(name = "{0}(창고 {1}) → {2}")
+    @ParameterizedTest(name = "{0}(창고 {1}) -> {2}")
     @CsvSource(delimiter = '|', value = {
             "ADMIN          |   | true",
             "HQ_MANAGER     |   | true",
@@ -109,7 +118,7 @@ class SalesOrderActionPolicyTest {
      * 상태와 무관한 역할, 소유 조건 (상태 변경 API의 403 판단)
      * 픽스처 발주: 지점 창고 2, 요청자 20. 종료 상태(RECEIVED) 발주로 판단해도 결과가 같아야 한다.
      */
-    @ParameterizedTest(name = "{0}, {1}(사용자 {2}, 창고 {3}) → {4}")
+    @ParameterizedTest(name = "{0}, {1}(사용자 {2}, 창고 {3}) -> {4}")
     @CsvSource(delimiter = '|', value = {
             "APPROVE | ADMIN          | 1  |   | true",
             "APPROVE | HQ_MANAGER     | 10 |   | true",

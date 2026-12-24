@@ -20,7 +20,7 @@ public record SalesOrderSearchRequest(
         @Positive(message = "창고 ID는 양수여야 합니다.")
         Long branchWarehouseId,
 
-        @Schema(description = "상태 (쉼표 구분, 생략 시 REQUESTED,APPROVED,RECEIVED)", example = "REQUESTED,APPROVED")
+        @Schema(description = "상태 (쉼표 구분, 생략 시 REJECTED, CANCELED를 뺀 전체)", example = "REQUESTED,APPROVED")
         List<SalesOrderStatus> statuses,
 
         @Schema(description = "요청일 시작 (서울 날짜, 생략 시 종료일 포함 최근 90일)", example = "2026-09-18")

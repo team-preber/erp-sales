@@ -32,6 +32,10 @@ spring:
             connect-timeout: 2000
             read-timeout: 5000
 
+  # 직렬화, 재시도, DLT 설정은 erp-common-kafka 기본값을 쓴다.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
   # JWT 검증. 공개키는 User/Auth의 서명 키와 짝이어야 하며 저장소에 두지 않고 환경 변수로 받는다.
   # 필터 체인과 역할 검사는 erp-common-security가 자동 설정한다.
   security:
@@ -65,6 +69,22 @@ erp:
     issuer: erp-auth
     permit-paths:
       - /actuator/health/**
+
+  # 승인과 도착 확인의 재고 반영 방식. true면 Kafka 메시지(Saga), false면 Inventory API 호출
+  # Inventory가 erp.inventory.commands를 처리할 수 있게 된 뒤 켠다. 끌 때는 APPROVING, RECEIVING 발주가 없어야 한다.
+  sales:
+    stock-saga:
+      enabled: ${STOCK_SAGA_ENABLED:false}
+  # 메시지 방식을 켠 때만 Kafka에 연결한다.
+  outbox:
+    relay:
+      enabled: ${erp.sales.stock-saga.enabled}
+  inbox:
+    cleanup:
+      enabled: ${erp.sales.stock-saga.enabled}
+  saga:
+    deadline:
+      enabled: ${erp.sales.stock-saga.enabled}
 
   # 다른 서비스 호출 주소. 서비스 디스커버리를 쓰기 전까지 주소를 직접 사용
   clients:

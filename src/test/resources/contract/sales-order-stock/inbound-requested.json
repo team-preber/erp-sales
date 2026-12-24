@@ -1,0 +1,28 @@
+{
+  "eventId": "6fa459ea-ee8a-4ca4-894e-db77e160355e",
+  "eventType": "InboundRequested",
+  "eventVersion": 1,
+  "messageType": "COMMAND",
+  "aggregateType": "SalesOrder",
+  "aggregateId": 101,
+  "occurredAt": "2026-12-15T14:00:00+09:00",
+  "correlationId": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "payload": {
+    "orderNumber": "SO-2026-0001",
+    "warehouseId": 2,
+    "actorUserId": 21,
+    "memo": "포장 파손",
+    "lines": [
+      {
+        "lineNumber": 1,
+        "itemId": 100,
+        "quantity": 3
+      },
+      {
+        "lineNumber": 2,
+        "itemId": 101,
+        "quantity": 3
+      }
+    ]
+  }
+}
