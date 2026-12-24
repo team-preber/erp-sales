@@ -15,7 +15,7 @@ import java.util.UUID;
  * 답장이 왔을 때 승인이나 도착 확인을 마치고, 답장이 늦을 때 같은 명령을 다시 만들기 위해 Saga에 저장하는 값
  *
  * @param commandId   명령의 eventId. 다시 보낼 때도 같은 값을 써야 Inventory가 중복으로 걸러 재고를 한 번만 바꾼다
- * @param commandType OUTBOUND_REQUESTED 또는 INBOUND_REQUESTED
+ * @param commandType OutboundRequested 또는 InboundRequested
  * @param requestedAt 사용자가 승인 또는 도착 확인을 요청한 시각
  * @param actor       승인자 또는 도착 확인자
  * @param arrivalDate 도착 확인만. 승인은 null

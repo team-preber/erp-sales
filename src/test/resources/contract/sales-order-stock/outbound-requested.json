@@ -1,9 +1,9 @@
 {
   "eventId": "550e8400-e29b-41d4-a716-446655440000",
-  "eventType": "OUTBOUND_REQUESTED",
+  "eventType": "OutboundRequested",
   "eventVersion": 1,
   "messageType": "COMMAND",
-  "aggregateType": "SALES_ORDER",
+  "aggregateType": "SalesOrder",
   "aggregateId": 101,
   "occurredAt": "2026-12-14T12:00:00+09:00",
   "correlationId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",

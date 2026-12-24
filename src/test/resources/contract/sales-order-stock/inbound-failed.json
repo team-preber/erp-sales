@@ -1,9 +1,9 @@
 {
   "eventId": "e4eaaaf2-d142-4f3b-ae6c-3d5a2c1b0f98",
-  "eventType": "INBOUND_FAILED",
+  "eventType": "InboundFailed",
   "eventVersion": 1,
   "messageType": "EVENT",
-  "aggregateType": "SALES_ORDER",
+  "aggregateType": "SalesOrder",
   "aggregateId": 101,
   "occurredAt": "2026-12-15T14:00:02+09:00",
   "correlationId": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",

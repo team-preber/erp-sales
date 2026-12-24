@@ -29,12 +29,12 @@ class SalesOrderStockMessagesTest {
 
     @ParameterizedTest(name = "{0}")
     @CsvSource({
-            "outbound-requested, OUTBOUND_REQUESTED, COMMAND",
-            "outbound-completed, OUTBOUND_COMPLETED, EVENT",
-            "outbound-failed, OUTBOUND_FAILED, EVENT",
-            "inbound-requested, INBOUND_REQUESTED, COMMAND",
-            "inbound-completed, INBOUND_COMPLETED, EVENT",
-            "inbound-failed, INBOUND_FAILED, EVENT"
+            "outbound-requested, OutboundRequested, COMMAND",
+            "outbound-completed, OutboundCompleted, EVENT",
+            "outbound-failed, OutboundFailed, EVENT",
+            "inbound-requested, InboundRequested, COMMAND",
+            "inbound-completed, InboundCompleted, EVENT",
+            "inbound-failed, InboundFailed, EVENT"
     })
     @DisplayName("예시 메시지의 공통 필드는 약속한 이름과 버전을 쓴다")
     void examplesUseAgreedNames(String example, String eventType, String messageType) {

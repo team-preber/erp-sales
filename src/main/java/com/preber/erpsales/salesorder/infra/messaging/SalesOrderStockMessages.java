@@ -9,8 +9,8 @@ import lombok.NoArgsConstructor;
  * 이벤트 이름은 구매 주문 입고와 함께 쓰고, 어느 주문인지는 aggregateType으로 구분한다.
  *
  * <pre>
- * 승인     : OUTBOUND_REQUESTED -> OUTBOUND_COMPLETED 또는 OUTBOUND_FAILED (출고 창고 재고 차감)
- * 도착 확인: INBOUND_REQUESTED  -> INBOUND_COMPLETED  또는 INBOUND_FAILED  (지점 창고 재고 증가)
+ * 승인     : OutboundRequested -> OutboundCompleted 또는 OutboundFailed (출고 창고 재고 차감)
+ * 도착 확인: InboundRequested  -> InboundCompleted  또는 InboundFailed  (지점 창고 재고 증가)
  * </pre>
  *
  * 메시지 예시는 src/test/resources/contract/sales-order-stock 에 있다.
@@ -25,18 +25,18 @@ public final class SalesOrderStockMessages {
     // 답장 컨슈머 그룹. Inbox의 소비자 이름으로도 쓴다.
     public static final String REPLY_CONSUMER = "erp-sales.stock-reply";
 
-    public static final String AGGREGATE_TYPE = "SALES_ORDER";
+    public static final String AGGREGATE_TYPE = "SalesOrder";
     public static final int EVENT_VERSION = 1;
 
     // 승인(출고)
-    public static final String OUTBOUND_REQUESTED = "OUTBOUND_REQUESTED";
-    public static final String OUTBOUND_COMPLETED = "OUTBOUND_COMPLETED";
-    public static final String OUTBOUND_FAILED = "OUTBOUND_FAILED";
+    public static final String OUTBOUND_REQUESTED = "OutboundRequested";
+    public static final String OUTBOUND_COMPLETED = "OutboundCompleted";
+    public static final String OUTBOUND_FAILED = "OutboundFailed";
 
     // 도착 확인(입고)
-    public static final String INBOUND_REQUESTED = "INBOUND_REQUESTED";
-    public static final String INBOUND_COMPLETED = "INBOUND_COMPLETED";
-    public static final String INBOUND_FAILED = "INBOUND_FAILED";
+    public static final String INBOUND_REQUESTED = "InboundRequested";
+    public static final String INBOUND_COMPLETED = "InboundCompleted";
+    public static final String INBOUND_FAILED = "InboundFailed";
 
     private static final Set<String> REPLIES =
             Set.of(OUTBOUND_COMPLETED, OUTBOUND_FAILED, INBOUND_COMPLETED, INBOUND_FAILED);

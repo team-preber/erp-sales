@@ -5,7 +5,7 @@ import com.preber.erpsales.salesorder.domain.SalesOrderLine;
 import java.util.List;
 
 /**
- * OUTBOUND_REQUESTED, INBOUND_REQUESTED 명령의 payload (Sales -> Inventory)
+ * OutboundRequested, InboundRequested 명령의 payload (Sales -> Inventory)
  * 판매 주문 ID는 메시지 공통 형식의 aggregateId에 있으므로 여기에 다시 넣지 않는다.
  *
  * @param warehouseId 재고를 바꿀 창고. 출고는 출고 창고, 입고는 지점 창고

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 
 /**
- * OUTBOUND_FAILED, INBOUND_FAILED 답장의 payload 중 Sales가 읽는 부분 (Inventory -> Sales)
+ * OutboundFailed, InboundFailed 답장의 payload 중 Sales가 읽는 부분 (Inventory -> Sales)
  * Inventory가 재고를 하나도 바꾸지 않고 거절을 확정했을 때만 온다. 일시적인 장애나 응답 지연은 실패로 오지 않는다.
  *
  * @param errorCode Inventory 오류 코드 (예: STOCK_INSUFFICIENT)

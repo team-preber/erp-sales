@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SalesOrderStockSagaService implements SalesOrderStockTransition {
 
     // 승인과 도착 확인이 같은 유형을 써서 한 주문에 재고 반영이 하나만 진행되게 한다.
-    static final String SAGA_TYPE = "SALES_ORDER_STOCK";
+    static final String SAGA_TYPE = "SalesOrderStock";
 
     // 이 시간 안에 답장이 없으면 SalesOrderStockDeadlineHandler가 같은 명령을 다시 보낸다.
     private static final Duration REPLY_TIMEOUT = Duration.ofMinutes(1);
