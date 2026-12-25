@@ -18,6 +18,8 @@ spring:
 
   cloud:
     openfeign:
+      circuitbreaker:
+        enabled: true
       client:
         config:
           # 발주 요청 등록 안에서 부르므로 오래 기다리지 않는다.
@@ -31,6 +33,14 @@ spring:
           inventory-sales-order-stock:
             connect-timeout: 2000
             read-timeout: 5000
+    circuitbreaker:
+      resilience4j:
+        # Authorization 헤더를 요청 스레드에서 꺼내므로 호출을 다른 스레드로 넘기지 않는다.
+        disable-thread-pool: true
+      bulkhead:
+        resilience4j:
+          # 벌크헤드도 다른 스레드를 쓰므로 끈다.
+          enabled: false
 
   # 직렬화, 재시도, DLT 설정은 erp-common-kafka 기본값을 쓴다.
   kafka:
@@ -44,6 +54,21 @@ spring:
         jwt:
           public-key-location: ${JWT_PUBLIC_KEY_LOCATION}
           audiences: erp-api
+
+# Feign 클라이언트(contextId)마다 회로 하나. 최근 20건 중 절반 이상 실패하면 10초 동안 호출하지 않고 바로 503으로 응답한다.
+# 타임아웃, 연결 실패, 5xx만 실패로 센다. 4xx는 상대 서비스가 정상으로 응답한 것이다.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        ignore-exceptions:
+          - feign.FeignException$FeignClientException
 
 server:
   port: ${SERVER_PORT:8085}

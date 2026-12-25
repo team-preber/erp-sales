@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.RequestBody;
         name = "erp-inventory",
         contextId = "inventory-sales-order-stock",
         url = "${erp.clients.inventory.url}",
-        path = "/internal/v1/stock-movements"
+        path = "/internal/v1/stock-movements",
+        fallbackFactory = SalesOrderStockClientFallbackFactory.class
 )
 public interface SalesOrderStockClient {
 

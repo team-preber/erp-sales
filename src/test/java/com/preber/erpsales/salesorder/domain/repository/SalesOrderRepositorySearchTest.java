@@ -257,8 +257,8 @@ class SalesOrderRepositorySearchTest {
         }
 
         @Test
-        @DisplayName("페이지 하나를 읽는 데 목록 1번, 개수 1번만 조회하고 엔티티와 라인은 읽지 않는다")
-        void runsTwoQueriesWithoutLoadingEntities() {
+        @DisplayName("페이지 하나를 읽는 데 발주 선택, 집계, 개수 조회를 1번씩만 하고 엔티티와 라인은 읽지 않는다")
+        void runsThreeQueriesWithoutLoadingEntities() {
             Statistics statistics = entityManager.getEntityManagerFactory()
                     .unwrap(SessionFactory.class).getStatistics();
             statistics.clear();
@@ -268,9 +268,33 @@ class SalesOrderRepositorySearchTest {
 
             assertThat(page.getContent()).hasSize(2);
             assertThat(page.getTotalElements()).isEqualTo(4);
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
             assertThat(statistics.getEntityLoadCount()).isZero();
             assertThat(statistics.getCollectionFetchCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("뒤 페이지도 정렬 순서와 집계가 이어진다")
+        void aggregatesLinesOfLaterPage() {
+            Page<SalesOrderListRow> page = salesOrderRepository.search(
+                    condition(null, null, null),
+                    new SortSpec<>(SalesOrderSortField.DESIRED_ARRIVAL_DATE, Sort.Direction.ASC),
+                    PageRequest.of(1, 2));
+
+            assertThat(page.getContent()).extracting(SalesOrderListRow::orderNumber, SalesOrderListRow::lineCount,
+                            SalesOrderListRow::totalQuantity)
+                    .containsExactly(tuple("SO-2026-0003", 3L, 9L), tuple("SO-2026-0002", 1L, 3L));
+            assertThat(page.getTotalElements()).isEqualTo(4);
+        }
+
+        @Test
+        @DisplayName("범위 밖 페이지는 빈 목록과 전체 건수를 돌려준다")
+        void returnsEmptyContentBeyondLastPage() {
+            Page<SalesOrderListRow> page = salesOrderRepository.search(
+                    condition(null, null, null), REQUESTED_AT_DESC, PageRequest.of(5, 2));
+
+            assertThat(page.getContent()).isEmpty();
+            assertThat(page.getTotalElements()).isEqualTo(4);
         }
     }
 }

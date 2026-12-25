@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RequestBody;
         name = "erp-item",
         contextId = "item",
         url = "${erp.clients.item.url}",
-        path = "/internal/v1/items"
+        path = "/internal/v1/items",
+        fallbackFactory = ItemClientFallbackFactory.class
 )
 public interface ItemClient {
 

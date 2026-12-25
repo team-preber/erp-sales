@@ -5,6 +5,7 @@ import com.preber.erpsales.salesorder.exception.InsufficientStockException;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
 import com.preber.erpsales.salesorder.exception.SalesException;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.List;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +18,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Inventory 판매 주문 재고 반영 호출과 예외 변환. 업무 판단은 발주 서비스 몫
  * - 재고 부족(409, INSUFFICIENT_STOCK_CODE): 409 INSUFFICIENT_STOCK, Inventory의 errors를 그대로 담는다.
- * - 그 밖의 4xx, 5xx, 타임아웃, 빈 응답, 요청과 다른 결과: 503 INVENTORY_SERVICE_UNAVAILABLE
+ * - 그 밖의 4xx, 5xx, 타임아웃, 빈 응답, 요청과 다른 결과, 서킷 브레이커 차단: 503 INVENTORY_SERVICE_UNAVAILABLE
  *   4xx는 업무 의미가 있을 수 있어(창고 비활성, 이미 반영된 내용과 다름 등) Inventory 코드를 로그에 남긴다.
  */
 @Slf4j
@@ -46,6 +47,10 @@ public class SalesOrderStockWriter {
             response = call.apply(request);
         } catch (FeignException exception) {
             throw translate(kind, request, exception);
+        } catch (CallNotPermittedException exception) {
+            log.warn("Inventory 재고 {} 차단. salesOrderId={}, reason={}",
+                    kind, request.salesOrderId(), exception.getMessage());
+            throw new SalesException(SalesErrorCode.STOCK_SERVICE_UNAVAILABLE);
         }
         SalesOrderStockResponse result = response == null ? null : response.data();
         if (result == null || !result.matches(request)) {
