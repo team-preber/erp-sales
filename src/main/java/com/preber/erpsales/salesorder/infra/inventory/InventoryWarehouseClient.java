@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.PathVariable;
         name = "erp-inventory",
         contextId = "inventory-warehouse",
         url = "${erp.clients.inventory.url}",
-        path = "/api/v1/warehouses"
+        path = "/api/v1/warehouses",
+        fallbackFactory = InventoryWarehouseClientFallbackFactory.class
 )
 public interface InventoryWarehouseClient {
 
