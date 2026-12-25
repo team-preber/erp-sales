@@ -3,6 +3,7 @@ package com.preber.erpsales.salesorder.infra.inventory;
 import com.preber.erpsales.salesorder.exception.SalesErrorCode;
 import com.preber.erpsales.salesorder.exception.SalesException;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 /**
  * Inventory 창고 조회와 예외 변환만 맡는다. 업무 판단은 발주 서비스 몫
  * - 없는 창고(404, 400): Optional.empty()
- * - Inventory 장애, 타임아웃, 인증 실패, 빈 응답: 503 INVENTORY_SERVICE_UNAVAILABLE
+ * - Inventory 장애, 타임아웃, 인증 실패, 빈 응답, 서킷 브레이커 차단: 503 INVENTORY_SERVICE_UNAVAILABLE
  */
 @Slf4j
 @Component
@@ -34,6 +35,9 @@ public class InventoryWarehouseReader {
                 return Optional.empty();
             }
             log.warn("Inventory 창고 조회 실패. warehouseId={}, status={}", warehouseId, exception.status(), exception);
+            throw new SalesException(SalesErrorCode.INVENTORY_SERVICE_UNAVAILABLE);
+        } catch (CallNotPermittedException exception) {
+            log.warn("Inventory 창고 조회 차단. warehouseId={}, reason={}", warehouseId, exception.getMessage());
             throw new SalesException(SalesErrorCode.INVENTORY_SERVICE_UNAVAILABLE);
         }
     }
